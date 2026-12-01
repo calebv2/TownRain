@@ -21,10 +21,11 @@ using WeatherParticle = UnityEngine.ParticleSystem.EmitParams;
 
 using Object = UnityEngine.Object;
 
-[assembly: MelonInfo(typeof(TownRainTest), "Town Rain Test", "1.5.3", "Town Rain Test")]
 #if QUEST
+[assembly: MelonInfo(typeof(TownRainTest), "Town Rain Test", "1.5.3", "Town Rain Test")]
 [assembly: MelonGame("Alta", "Att_Quest")]
 #else
+[assembly: MelonInfo(typeof(TownRainTest), "TownRain", "1.6.0", "TownRain")]
 [assembly: MelonGame("Alta", "A Township Tale")]
 #endif
 
@@ -97,8 +98,22 @@ public sealed partial class TownRainTest : MelonMod
     Material cloudMaterial, waterMaterial;
     Texture2D waterTexture;
 
+#if !QUEST
+    internal static bool IsDedicatedHost { get; private set; }
+#endif
+
     public override void OnInitializeMelon()
     {
+#if !QUEST
+        IsDedicatedHost = ApplicationManager.IsHeadless || Application.isBatchMode;
+        if (IsDedicatedHost)
+        {
+            StormHost.Initialize();
+            HarmonyInstance.PatchAll(typeof(TownRainTest).Assembly);
+            LoggerInstance.Msg("TownRain 1.6.0 initialized as a dedicated weather server.");
+            return;
+        }
+#endif
         using (var stream = typeof(TownRainTest).Assembly.GetManifestResourceStream("TownRain.StereoShader"))
         using (var buffer = new System.IO.MemoryStream())
         {
@@ -125,11 +140,18 @@ public sealed partial class TownRainTest : MelonMod
         #else
         Camera.onPreCull += PrepareSky;
         #endif
+#if QUEST
         LoggerInstance.Msg("Town Rain 1.5.3 initialized. Waiting for server weather.");
+#else
+        LoggerInstance.Msg("TownRain 1.6.0 initialized as a weather client. Waiting for server weather.");
+#endif
     }
 
     public override void OnLateInitializeMelon()
     {
+#if !QUEST
+        if (IsDedicatedHost) return;
+#endif
         try { HouseSkyWeather.Install(HarmonyInstance); }
         catch (Exception error) { LoggerInstance.Warning("House sky integration could not start: " + error.Message); }
     }
@@ -212,6 +234,12 @@ public sealed partial class TownRainTest : MelonMod
     {
 #if QUEST
         StormChannel.PollLocal();
+#else
+        if (IsDedicatedHost)
+        {
+            StormChannel.HostTick();
+            return;
+        }
 #endif
         SyncSharedStorm();
         UpdateSurfaceResidue();
@@ -842,12 +870,23 @@ public sealed partial class TownRainTest : MelonMod
         dropBudget = rippleBudget = 0; ready = false;
     }
 
-    public override void OnSceneWasUnloaded(int index, string scene) { if (!root) StopRain(); }
+    public override void OnSceneWasUnloaded(int index, string scene)
+    {
+#if !QUEST
+        if (IsDedicatedHost) return;
+#endif
+        if (!root) StopRain();
+    }
     public override void OnDeinitializeMelon()
     {
 #if QUEST
         Camera.onPreCull -= skyCallback;
 #else
+        if (IsDedicatedHost)
+        {
+            StormHost.Shutdown();
+            return;
+        }
         Camera.onPreCull -= PrepareSky;
 #endif
         StopRain();

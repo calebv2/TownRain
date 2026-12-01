@@ -26,17 +26,15 @@ using Alta.Serialization;
 using HarmonyLib;
 using MelonLoader;
 using UnityEngine;
-#if SERVER
+#if !QUEST
 using Alta.Console;
 #endif
 
 [assembly: HarmonyDontPatchAll]
-#if SERVER
-[assembly: MelonInfo(typeof(StormHost), "Town Rain Server", "1.5.0", "Town Rain Test")]
-[assembly: MelonGame("Alta","A Township Tale")]
-public sealed class StormHost : MelonMod
+#if !QUEST
+internal static class StormHost
 {
-    public override void OnInitializeMelon()
+    internal static void Initialize()
     {
         var settings = MelonPreferences.CreateCategory("TownRainSchedule");
         StormChannel.SnowChance = settings.CreateEntry("SnowChancePercent", 55);
@@ -46,12 +44,10 @@ public sealed class StormHost : MelonMod
         StormChannel.RainLength = new WeatherRange(settings, "RainLength", 240, StormChannel.MaxRainSeconds, StormChannel.MaxRainSeconds);
         StormChannel.SnowLength = new WeatherRange(settings, "SnowLength", 720, StormChannel.MaxSnowSeconds, StormChannel.MaxSnowSeconds);
         StormChannel.Clearing = new WeatherRange(settings, "Clearing", 15, 45, StormChannel.MaxStormSeconds);
-        HarmonyInstance.PatchAll(typeof(StormHost).Assembly);
         CommandService.CommandCollection.ProcessModule(typeof(TownWeatherCommands), typeof(StormHost).Assembly);
-        LoggerInstance.Msg("Shared weather is scheduled with randomized phase durations.");
     }
-    public override void OnUpdate() { StormChannel.HostTick(); }
-    public override void OnDeinitializeMelon()
+
+    internal static void Shutdown()
     {
         CommandService.CommandCollection.Unload(typeof(StormHost).Assembly);
         StormChannel.ResetHost();
@@ -132,38 +128,41 @@ internal sealed class StormChannel : MonoBehaviour
     {
         actor = player;
 #if QUEST
-        receiver = (SerializeMethod)new System.Action<IPlayer, Stream>(Receive);
+        receiver = (SerializeMethod)new System.Action<IPlayer, Stream>(ReceiveClient);
         actor.Entity.MessageHandler.SetHandler(Wire, receiver);
 #else
-        actor.Entity.MessageHandler.SetHandler(Wire, Receive);
+        if (TownRainTest.IsDedicatedHost)
+            actor.Entity.MessageHandler.SetHandler(Wire, ReceiveHost);
+        else
+            actor.Entity.MessageHandler.SetHandler(Wire, ReceiveClient);
 #endif
     }
 
-#if SERVER
+#if !QUEST
     static readonly HashSet<StormChannel> listeners = new HashSet<StormChannel>();
     static readonly System.Random schedule = new System.Random();
-    static int generation = schedule.Next(1, 65000);
+    static int hostGeneration = schedule.Next(1, 65000);
     internal const int MaxRainSeconds = 15 * 60;
     internal const int MaxSnowSeconds = 60 * 60;
-    static int weather;
+    static int hostWeather;
     internal static MelonPreferences_Entry<int> SnowChance;
     static int buildup, steady, clearing;
     internal static WeatherRange FirstStormWait, ClearPeriod, CloudBuild, RainLength, SnowLength, Clearing;
     static float started, nextChange;
     static bool scheduled, hasOrigin;
-    static Vector3 origin;
+    static Vector3 hostOrigin;
     void OnDestroy() { listeners.Remove(this); }
 
     internal static void ResetHost()
     {
-        listeners.Clear(); generation=schedule.Next(1, 65000); weather=Clear;
+        listeners.Clear(); hostGeneration=schedule.Next(1, 65000); hostWeather=Clear;
         scheduled=false; hasOrigin=false; buildup=steady=clearing=0;
     }
 
     static void ChooseOrigin(StormChannel channel)
     {
-        if (weather == Clear || hasOrigin || !channel || !channel.actor) return;
-        origin=channel.actor.RealFeetPosition;
+        if (hostWeather == Clear || hasOrigin || !channel || !channel.actor) return;
+        hostOrigin=channel.actor.RealFeetPosition;
         hasOrigin=true;
     }
 
@@ -177,7 +176,7 @@ internal sealed class StormChannel : MonoBehaviour
         }
         if (now < nextChange) return;
 
-        if (weather == Clear)
+        if (hostWeather == Clear)
         {
             int kind = schedule.Next(100) < Mathf.Clamp(SnowChance.Value, 0, 100) ? Snow : Rain;
             var duration = kind == Snow ? SnowLength : RainLength;
@@ -195,8 +194,8 @@ internal sealed class StormChannel : MonoBehaviour
         float now = Time.realtimeSinceStartup;
         int remaining = Math.Max(0, (int)Math.Ceiling(nextChange - now));
         string time = FormatTime(remaining);
-        if (weather == Clear) return $"Clear skies. Next storm buildup in {time}.";
-        string kind = weather == Snow ? "Snow" : "Rain";
+        if (hostWeather == Clear) return $"Clear skies. Next storm buildup in {time}.";
+        string kind = hostWeather == Snow ? "Snow" : "Rain";
         float precipitationWait = started + buildup - now;
         if (precipitationWait > 0)
             return $"{kind} storm building. Precipitation starts in {FormatTime((int)Math.Ceiling(precipitationWait))}. Storm ends in {time}.";
@@ -213,14 +212,14 @@ internal sealed class StormChannel : MonoBehaviour
 
     internal static bool ClearManual()
     {
-        if (weather == Clear) return false;
+        if (hostWeather == Clear) return false;
         EndStorm(Time.realtimeSinceStartup);
         return true;
     }
 
     static void EndStorm(float now)
     {
-        weather = Clear;
+        hostWeather = Clear;
         buildup = steady = clearing = 0;
         nextChange = now + ClearPeriod.Pick(schedule);
         PublishChange(now);
@@ -229,7 +228,7 @@ internal sealed class StormChannel : MonoBehaviour
     static void BeginStorm(int kind, int total, float now, bool manual)
     {
         scheduled = true;
-        weather = kind;
+        hostWeather = kind;
         buildup = CloudBuild.Pick(schedule, manual ? total / 4 : total - 2);
         int remaining = total - buildup;
         clearing = Clearing.Pick(schedule, manual ? total / 5 : remaining - 1);
@@ -240,7 +239,7 @@ internal sealed class StormChannel : MonoBehaviour
 
     static void PublishChange(float now)
     {
-        started=now; generation=generation%65000+1; hasOrigin=false; origin=Vector3.zero;
+        started=now; hostGeneration=hostGeneration%65000+1; hasOrigin=false; hostOrigin=Vector3.zero;
         foreach (var channel in listeners)
             if (channel && channel.actor && channel.actor.NetworkPlayer != null)
             {
@@ -249,7 +248,7 @@ internal sealed class StormChannel : MonoBehaviour
             }
     }
 
-    void Receive(IPlayer sender, Stream stream)
+    void ReceiveHost(IPlayer sender, Stream stream)
     {
         if (!stream.IsReadingOnServerNonLocalTest() || sender == null || !ReferenceEquals(sender, actor.NetworkPlayer)) return;
         listeners.Add(this);
@@ -258,16 +257,17 @@ internal sealed class StormChannel : MonoBehaviour
     }
     void Reply()
     {
-        int id=generation, state=weather;
+        int id=hostGeneration, state=hostWeather;
         int build=buildup, hold=steady, fade=clearing;
-        int age=weather!=Clear ? Mathf.Clamp(Mathf.RoundToInt((Time.realtimeSinceStartup-started)*100),0,(build+hold+fade)*100) : 0;
-        int x=Mathf.Clamp(Mathf.RoundToInt(origin.x),-100000,100000);
-        int y=Mathf.Clamp(Mathf.RoundToInt(origin.y),-100000,100000);
-        int z=Mathf.Clamp(Mathf.RoundToInt(origin.z),-100000,100000);
+        int age=hostWeather!=Clear ? Mathf.Clamp(Mathf.RoundToInt((Time.realtimeSinceStartup-started)*100),0,(build+hold+fade)*100) : 0;
+        int x=Mathf.Clamp(Mathf.RoundToInt(hostOrigin.x),-100000,100000);
+        int y=Mathf.Clamp(Mathf.RoundToInt(hostOrigin.y),-100000,100000);
+        int z=Mathf.Clamp(Mathf.RoundToInt(hostOrigin.z),-100000,100000);
         InternalMessage.SendToPlayers(actor.Entity,Wire,(_,s)=>Transfer(s,ref id,ref state,ref age,ref x,ref y,ref z,ref build,ref hold,ref fade),
             NetworkEntity.SyncChannel,new IPlayer[]{actor.NetworkPlayer});
     }
-#else
+#endif
+
     internal int buildupSeconds, steadySeconds, clearingSeconds;
     internal int Duration => buildupSeconds + steadySeconds + clearingSeconds;
     internal bool connected;
@@ -304,6 +304,9 @@ internal sealed class StormChannel : MonoBehaviour
 #endif
     void Update()
     {
+#if !QUEST
+        if (TownRainTest.IsDedicatedHost) return;
+#endif
         if (!actor || !actor.IsLocalPlayer || !actor.Entity.IsSendingMessages || NetworkSceneManager.IsServer ||
             Time.realtimeSinceStartup<nextHello) return;
         nextHello=Time.realtimeSinceStartup+(connected?8f:(++probes<=3?2f:60f));
@@ -313,7 +316,7 @@ internal sealed class StormChannel : MonoBehaviour
         InternalMessage.SendToServer(actor.Entity, Wire, (_,stream)=>{}, NetworkEntity.SyncChannel);
 #endif
     }
-    void Receive(IPlayer sender, Stream stream)
+    void ReceiveClient(IPlayer sender, Stream stream)
     {
 #if QUEST
         if (!stream.IsReading || NetworkSceneManager.IsServer || !actor || !actor.IsLocalPlayer) return;
@@ -327,7 +330,7 @@ internal sealed class StormChannel : MonoBehaviour
         buildupSeconds=build; steadySeconds=hold; clearingSeconds=fade;
         connected=true; generation=id; weather=state; origin=new Vector3(x,y,z);
     }
-#endif
+
     static void Transfer(Stream s,ref int id,ref int state,ref int age,ref int x,ref int y,ref int z,ref int build,ref int hold,ref int fade)
     {
         s.SerializeInteger(ref id,0,65000);s.SerializeInteger(ref state,0,2);s.SerializeInteger(ref age,0,MaxAgeTicks);
