@@ -1,0 +1,69 @@
+# TownRain
+
+TownRain adds server-controlled rain and snow to **A Township Tale**. Players running TownRain see the same storm phase on a shared server, including when they join midway through. The sky darkens as clouds gather, precipitation starts after the buildup, and the weather tapers off as the storm ends.
+
+Rain includes thunder, roof runoff, ground splashes, and puddles that dry over time. Snow settles on exposed surfaces and gradually melts. Overhead cover blocks precipitation. Mines and combat trials suppress weather effects.
+
+## Install
+
+### Windows PCVR and dedicated server
+
+1. Download [TownRain.dll](https://github.com/calebv2/TownRain/releases/latest/download/TownRain.dll).
+2. Put the same DLL in the `Mods` folder of the MelonLoader-enabled dedicated server and each MelonLoader-enabled PCVR client.
+3. If upgrading, remove `TownRainTest.dll` from the client and `TownRainServer.dll` from the server.
+4. Restart the server and clients. TownRain detects its role automatically.
+
+The server schedules the storms. Players install the mod on their clients to see and hear the weather. No hotkey is required.
+
+### Standalone Quest preview
+
+Install [TownRain.Quest.dll](https://github.com/calebv2/TownRain/releases/download/v1.5.3-quest.1/TownRain.Quest.dll) in the `Mods` folder of an existing LemonLoader-enabled Quest installation. Restart the game and join a server running TownRain. The Quest build has been compiled with Android shaders for OpenGL ES 3 and Vulkan. Headset testing is pending.
+
+## Server owner commands
+
+Run these through the server console or a server command interface with owner permissions.
+
+| Command | What it does |
+| --- | --- |
+| `townweather status` | Shows the time until the next storm or the current storm's phase and time remaining. |
+| `townweather start rain 10` | Starts cloud buildup for a 10-minute rain storm. Accepts 1–15 minutes. |
+| `townweather start snow 30` | Starts cloud buildup for a 30-minute snow storm. Accepts 1–60 minutes. |
+| `townweather clear` | Ends the current storm and starts a new clear interval. |
+
+Manual durations include cloud buildup and tapering. To test the install, run `townweather status` and then `townweather start rain 2`. Wait for the cloud buildup before checking for rain.
+
+## Configure weather
+
+After the first server launch, edit `[TownRainSchedule]` in the server's `UserData/MelonPreferences.cfg` and restart the server. Each range uses `MinSeconds` and `MaxSeconds` keys. For example, `BetweenStormsMinSeconds` sets the shortest clear interval between storms.
+
+| Setting prefix or key | Default | What it controls |
+| --- | --- | --- |
+| `FirstStormWait` | 5–15 min | Clear interval after server startup. |
+| `BetweenStorms` | 12–40 min | Clear interval between storms. |
+| `RainLength` | 4–15 min | Total duration of an automatic rain storm. |
+| `SnowLength` | 12–60 min | Total duration of an automatic snow storm. |
+| `CloudBuild` | 25–65 sec | Time for clouds to gather before precipitation starts. |
+| `Clearing` | 15–45 sec | Time for precipitation to taper at the end of a storm. |
+| `SnowChancePercent` | 55 | Percent chance that an automatic storm is snow. The remaining chance is rain. |
+
+Clients can adjust `RainAmbienceVolume` (default `0.16`, range `0` to `1`) and `CloudFlashStrength` (default `0.45`) under `[TownRain]` in their own `UserData/MelonPreferences.cfg`. Restart the client to apply changes.
+
+## Build from source
+
+Use Unity **2020.3.23f1**, Python 3 with NumPy, and PowerShell. From the repository root, set the paths to your Windows game installation and Unity editor.
+
+```powershell
+python -m pip install numpy
+$game = 'C:\path\to\A Township Tale'
+$unity = 'C:\path\to\Unity.exe'
+
+.\tools\Build.ps1 -Target Windows -References "$game\A Township Tale_Data\Managed" -UnityEditor $unity -MelonLoaderDirectory "$game\MelonLoader\net35"
+```
+
+The Windows build writes `build/TownRain.dll`. For Quest, install Unity's Android Build Support and the .NET 8 SDK. Pass the directory containing your Quest IL2CPP and loader reference DLLs.
+
+```powershell
+.\tools\Build.ps1 -Target Quest -References 'C:\path\to\Quest references' -UnityEditor $unity
+```
+
+The Quest build writes `bin/Release/net8.0/TownRain.Quest.dll`.
