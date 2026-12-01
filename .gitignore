@@ -1,0 +1,11 @@
+/build/
+/bin/
+/obj/
+/unity/Library/
+/unity/Logs/
+/unity/Temp/
+/unity/UserSettings/
+/unity/Packages/packages-lock.json
+/unity/ProjectSettings/*
+!/unity/ProjectSettings/ProjectVersion.txt
+__pycache__/
