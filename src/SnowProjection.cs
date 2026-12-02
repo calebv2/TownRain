@@ -100,10 +100,10 @@ internal sealed class SnowProjection
         if(Coverage<=.001f) { Hide(); return; }
         if(!root.activeSelf) root.SetActive(true);
         var sun=daylight ? daylight : RenderSettings.sun;
-        float day=sun ? (sun.isActiveAndEnabled ? Mathf.Clamp01(sun.intensity/.55f)*Mathf.InverseLerp(-.12f,.55f,-sun.transform.forward.y) : 0f) : .5f;
+        var tint=SnowLight.Ground(SnowLight.Daylight(sun));
+        tint.a=Coverage;
         material.SetVector("_SnowLight",sun ? -sun.transform.forward : new Vector3(-.34f,.82f,.45f));
-        material.SetColor("_Tint",new Color(Mathf.Lerp(.17f,.80f,day),Mathf.Lerp(.24f,.86f,day),
-            Mathf.Lerp(.34f,.9f,day),Coverage));
+        material.SetColor("_Tint",tint);
     }
 
     void Scan(Job job,float height)

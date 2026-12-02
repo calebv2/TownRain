@@ -22,10 +22,10 @@ using WeatherParticle = UnityEngine.ParticleSystem.EmitParams;
 using Object = UnityEngine.Object;
 
 #if QUEST
-[assembly: MelonInfo(typeof(TownRainTest), "TownRain Quest", "1.8.0", "Town Rain Test")]
+[assembly: MelonInfo(typeof(TownRainTest), "TownRain Quest", "1.8.1", "Town Rain Test")]
 [assembly: MelonGame("Alta", "Att_Quest")]
 #else
-[assembly: MelonInfo(typeof(TownRainTest), "TownRain", "1.8.0", "TownRain")]
+[assembly: MelonInfo(typeof(TownRainTest), "TownRain", "1.8.1", "TownRain")]
 [assembly: MelonGame("Alta", "A Township Tale")]
 #endif
 
@@ -110,7 +110,7 @@ public sealed partial class TownRainTest : MelonMod
         {
             StormHost.Initialize();
             HarmonyInstance.PatchAll(typeof(TownRainTest).Assembly);
-            LoggerInstance.Msg("TownRain 1.8.0 initialized as a dedicated weather server.");
+            LoggerInstance.Msg("TownRain 1.8.1 initialized as a dedicated weather server.");
             return;
         }
 #endif
@@ -141,9 +141,9 @@ public sealed partial class TownRainTest : MelonMod
         Camera.onPreCull += PrepareSky;
         #endif
 #if QUEST
-        LoggerInstance.Msg("TownRain Quest 1.8.0 initialized. Waiting for server weather.");
+        LoggerInstance.Msg("TownRain Quest 1.8.1 initialized. Waiting for server weather.");
 #else
-        LoggerInstance.Msg("TownRain 1.8.0 initialized as a weather client. Waiting for server weather.");
+        LoggerInstance.Msg("TownRain 1.8.1 initialized as a weather client. Waiting for server weather.");
 #endif
     }
 
@@ -481,8 +481,14 @@ public sealed partial class TownRainTest : MelonMod
         float bin = front * CoverageBins;
         int lower = (int)bin;
         float coverage = Mathf.Lerp(skyArea[lower], skyArea[Math.Min(lower + 1, CoverageBins)], bin - lower);
-        HouseSkyWeather.SetWeather(coverage, snow);
-        float target = Mathf.Lerp(0.12f, maxOpacity, day) * coverage * (snow ? 0.55f : 1f);
+        if (snow)
+        {
+            day = SnowLight.Daylight(daylight);
+            cloudMaterial.SetColor("_Tint", SnowLight.Clouds(day));
+            material.SetColor("_Tint", SnowLight.Flakes(day));
+        }
+        HouseSkyWeather.SetWeather(coverage, snow, day);
+        float target = Mathf.Lerp(snow ? 0.015f : 0.12f, maxOpacity, day) * coverage * (snow ? 0.55f : 1f);
         stormStrength = Mathf.MoveTowards(stormStrength, target, Time.unscaledDeltaTime * 0.6f);
         stormMaterial.SetColor("_Tint", new Color(0.008f, 0.014f, 0.025f, stormStrength * (1 - 0.52f * (sound?.Flash ?? 0))));
     }
