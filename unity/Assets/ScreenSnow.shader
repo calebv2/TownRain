@@ -1,12 +1,12 @@
 Shader "TownRain/ScreenSnow"
 {
-    Properties { _SnowHeights("Snow exposure",2D)="black"{} }
+    Properties { _DepthTest("Depth test", Float)=3  _SnowHeights("Snow exposure",2D)="black"{} }
     SubShader
     {
         Tags { "RenderType"="Transparent" }
         Pass
         {
-            Cull Back ZTest Equal ZWrite Off
+            Cull Back ZTest [_DepthTest] ZWrite Off
             Blend SrcAlpha OneMinusSrcAlpha
             CGPROGRAM
             #pragma target 3.5

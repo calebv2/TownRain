@@ -22,10 +22,10 @@ using WeatherParticle = UnityEngine.ParticleSystem.EmitParams;
 using Object = UnityEngine.Object;
 
 #if QUEST
-[assembly: MelonInfo(typeof(TownRainTest), "TownRain Quest", "1.7.0", "Town Rain Test")]
+[assembly: MelonInfo(typeof(TownRainTest), "TownRain Quest", "1.7.1", "Town Rain Test")]
 [assembly: MelonGame("Alta", "Att_Quest")]
 #else
-[assembly: MelonInfo(typeof(TownRainTest), "TownRain", "1.7.0", "TownRain")]
+[assembly: MelonInfo(typeof(TownRainTest), "TownRain", "1.7.1", "TownRain")]
 [assembly: MelonGame("Alta", "A Township Tale")]
 #endif
 
@@ -110,7 +110,7 @@ public sealed partial class TownRainTest : MelonMod
         {
             StormHost.Initialize();
             HarmonyInstance.PatchAll(typeof(TownRainTest).Assembly);
-            LoggerInstance.Msg("TownRain 1.7.0 initialized as a dedicated weather server.");
+            LoggerInstance.Msg("TownRain 1.7.1 initialized as a dedicated weather server.");
             return;
         }
 #endif
@@ -141,9 +141,9 @@ public sealed partial class TownRainTest : MelonMod
         Camera.onPreCull += PrepareSky;
         #endif
 #if QUEST
-        LoggerInstance.Msg("TownRain Quest 1.7.0 initialized. Waiting for server weather.");
+        LoggerInstance.Msg("TownRain Quest 1.7.1 initialized. Waiting for server weather.");
 #else
-        LoggerInstance.Msg("TownRain 1.7.0 initialized as a weather client. Waiting for server weather.");
+        LoggerInstance.Msg("TownRain 1.7.1 initialized as a weather client. Waiting for server weather.");
 #endif
     }
 

@@ -18,6 +18,7 @@ public sealed partial class TownRainTest
     const int SnowSide = 205;
     const float SnowSpacing = 0.8f;
     readonly Vector3[] snowPoints = new Vector3[SnowSide * SnowSide];
+    readonly Vector3[] snowNormals = new Vector3[SnowSide * SnowSide];
     readonly Collider[] snowSurfaces = new Collider[SnowSide * SnowSide];
     int snowCursor;
     Vector3 snowCenter;
@@ -257,6 +258,7 @@ public sealed partial class TownRainTest
                 continue;
             snowPoints[snowCursor] = hit.point;
             snowSurfaces[snowCursor] = hit.collider;
+            snowNormals[snowCursor] = hit.normal;
         }
         if (snowCursor == snowPoints.Length) BuildSnowCover();
     }
@@ -273,7 +275,7 @@ public sealed partial class TownRainTest
         }
         snowProjection?.Destroy();
         snowProjection = new SnowProjection(snowScreenShader, minimum, SnowSpacing, SnowSide,
-            snowPoints, snowSurfaces);
+            snowPoints, snowSurfaces, snowNormals);
         snowView = weatherView;
         LoggerInstance.Msg("Snow coating ready on world meshes.");
     }
