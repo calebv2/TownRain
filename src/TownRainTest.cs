@@ -22,10 +22,10 @@ using WeatherParticle = UnityEngine.ParticleSystem.EmitParams;
 using Object = UnityEngine.Object;
 
 #if QUEST
-[assembly: MelonInfo(typeof(TownRainTest), "Town Rain Test", "1.5.3", "Town Rain Test")]
+[assembly: MelonInfo(typeof(TownRainTest), "TownRain Quest", "1.6.1", "Town Rain Test")]
 [assembly: MelonGame("Alta", "Att_Quest")]
 #else
-[assembly: MelonInfo(typeof(TownRainTest), "TownRain", "1.6.0", "TownRain")]
+[assembly: MelonInfo(typeof(TownRainTest), "TownRain", "1.6.1", "TownRain")]
 [assembly: MelonGame("Alta", "A Township Tale")]
 #endif
 
@@ -58,7 +58,7 @@ public sealed partial class TownRainTest : MelonMod
     GameObject root;
     Material material;
     ParticleSystem drops, ripples;
-    ParticleSystem splashes, settledFlakes;
+    ParticleSystem splashes;
     struct Impact { public Vector3 point, normal; public float time; }
     readonly Queue<Impact> impacts = new Queue<Impact>(1200);
     Mesh puddleMesh;
@@ -110,7 +110,7 @@ public sealed partial class TownRainTest : MelonMod
         {
             StormHost.Initialize();
             HarmonyInstance.PatchAll(typeof(TownRainTest).Assembly);
-            LoggerInstance.Msg("TownRain 1.6.0 initialized as a dedicated weather server.");
+            LoggerInstance.Msg("TownRain 1.6.1 initialized as a dedicated weather server.");
             return;
         }
 #endif
@@ -141,9 +141,9 @@ public sealed partial class TownRainTest : MelonMod
         Camera.onPreCull += PrepareSky;
         #endif
 #if QUEST
-        LoggerInstance.Msg("Town Rain 1.5.3 initialized. Waiting for server weather.");
+        LoggerInstance.Msg("TownRain Quest 1.6.1 initialized. Waiting for server weather.");
 #else
-        LoggerInstance.Msg("TownRain 1.6.0 initialized as a weather client. Waiting for server weather.");
+        LoggerInstance.Msg("TownRain 1.6.1 initialized as a weather client. Waiting for server weather.");
 #endif
     }
 
@@ -303,17 +303,12 @@ public sealed partial class TownRainTest : MelonMod
                 p.angularVelocity3D = new Vector3(25, 40, 12);
             }
             drops.Emit(p, 1);
-            if (weatherView && impacts.Count < (snow ? 380 : 1200) &&
+            if (!snow && weatherView && impacts.Count < 1200 &&
                 (surface - weatherView.transform.position).sqrMagnitude < 28f * 28f &&
-                emissionField.Normals[lane].y > (snow ? 0.52f : 0.4f) && Unit() < (snow ? 0.75f : 0.85f))
+                emissionField.Normals[lane].y > 0.4f && Unit() < 0.85f)
                 impacts.Enqueue(new Impact { point = surface, normal = emissionField.Normals[lane], time = Time.time + p.startLifetime });
         }
-        if (snow)
-        {
-            while (impacts.Count > 0 && impacts.Peek().time <= Time.time)
-                DepositFlake(impacts.Dequeue());
-            return;
-        }
+        if (snow) return;
         EmitRunoff(dt, intensity * emissionFade);
         EmitLeaves(dt, gust);
         while (impacts.Count > 0 && impacts.Peek().time <= Time.time)
@@ -378,15 +373,6 @@ public sealed partial class TownRainTest : MelonMod
         drops = MakeParticles(snow ? "Snowflakes" : "Faceted rain", snow ? (nativeSnowflakes ? nativeSnowflakes : SnowflakeMesh()) : DropMesh(), snow ? 8700 : 12300);
         if (snow)
         {
-            settledFlakes = MakeParticles("Snowflake landings", SnowDepositMesh(), 260);
-#if !QUEST
-            var fade = settledFlakes.colorOverLifetime;
-            var tint = new Gradient();
-            tint.SetKeys(new[] { new GradientColorKey(Color.white, 0), new GradientColorKey(Color.white, 1) },
-                new[] { new GradientAlphaKey(1, 0), new GradientAlphaKey(0.64f, 0.35f), new GradientAlphaKey(0, 1) });
-            fade.enabled = true;
-            fade.color = tint;
-#endif
             LoggerInstance.Msg("Sampling exposed surfaces for snow.");
             return;
         }
@@ -864,7 +850,7 @@ public sealed partial class TownRainTest : MelonMod
         foreach (var mesh in meshes) if (mesh) Object.Destroy(mesh);
 
         rainStarted = false; puddleRenderer = null;
-        impacts.Clear(); puddleMesh = null; wetVertices = null; splashes = null; settledFlakes = null;
+        impacts.Clear(); puddleMesh = null; wetVertices = null; splashes = null;
         meshes.Clear();
         root = null; material = null; field = null; pendingField = null;
         dropBudget = rippleBudget = 0; ready = false;

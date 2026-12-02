@@ -245,7 +245,7 @@ public sealed partial class TownRainTest
 
     void ScanSnowGrid()
     {
-        int end = Math.Min(snowCursor + 320, snowPoints.Length);
+        int end = Math.Min(snowCursor + 128, snowPoints.Length);
         Vector3 origin = new Vector3(Mathf.Round(snowCenter.x / SnowSpacing), 0,
             Mathf.Round(snowCenter.z / SnowSpacing)) * SnowSpacing;
         for (; snowCursor < end; snowCursor++)
@@ -288,37 +288,6 @@ public sealed partial class TownRainTest
             return renderer.mesh;
         }
         return null;
-    }
-
-    Mesh SnowDepositMesh()
-    {
-        var vertices = new Vector3[7];
-        var tint = new Color[7];
-        var triangles = new int[18];
-        tint[0] = new Color(0.92f, 0.97f, 1f, 0.85f);
-        for (int i = 0; i < 6; i++)
-        {
-            float angle = i * Mathf.PI / 3;
-            vertices[i+1] = new Vector3(Mathf.Cos(angle), 0, Mathf.Sin(angle)) * 0.5f;
-            tint[i+1] = new Color(0.78f, 0.89f, 1f, 0.08f);
-            triangles[i*3] = 0;
-            triangles[i*3+1] = (i+1)%6+1;
-            triangles[i*3+2] = i+1;
-        }
-        return MeshData(vertices, tint, triangles);
-    }
-
-    void DepositFlake(Impact hit)
-    {
-        settledFlakes.Emit(new WeatherParticle
-        {
-            position = hit.point + hit.normal * 0.028f,
-            rotation3D = Quaternion.FromToRotation(Vector3.up, hit.normal).eulerAngles,
-            velocity = Vector3.zero,
-            startSize = Mathf.Lerp(0.065f,0.13f,Unit()),
-            startLifetime = Mathf.Lerp(4f,9f,Unit()),
-            startColor = Color.white
-        }, 1);
     }
 
     Mesh SnowflakeMesh()

@@ -3,31 +3,21 @@ using UnityEngine;
 using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
 
-// Projects the existing exposure grid onto the visible opaque surface in each view.
+// Apply the exposure grid only to opaque geometry found by the outdoor surface scan.
 internal sealed class SnowProjection
 {
     const CameraEvent Stage = CameraEvent.BeforeForwardAlpha;
-    static readonly int Left = Shader.PropertyToID("_SnowInverseLeft");
-    static readonly int Right = Shader.PropertyToID("_SnowInverseRight");
     readonly Material overlay;
-    readonly Mesh screen;
     readonly Texture2D surfaceHeights;
+    readonly Dictionary<MeshRenderer, List<int>> receivers = new Dictionary<MeshRenderer, List<int>>();
     readonly Dictionary<Camera, CommandBuffer> views = new Dictionary<Camera, CommandBuffer>();
     readonly List<Camera> removed = new List<Camera>();
-    static readonly Dictionary<Camera, DepthRequest> depthRequests = new Dictionary<Camera, DepthRequest>();
     int requestedFrame = -99;
-    bool logged;
     Camera playerView;
 #if QUEST
     readonly Camera.CameraCallback callback;
 #endif
     internal float Coverage;
-
-    sealed class DepthRequest
-    {
-        internal int Owners;
-        internal bool AddedDepth;
-    }
 
     internal SnowProjection(Shader shader, Vector3 minimum, float spacing, int side,
         Vector3[] points, Collider[] surfaces)
@@ -38,15 +28,33 @@ internal sealed class SnowProjection
         };
         var pixels = new Color[points.Length];
         for (int i=0;i<points.Length;i++)
-            pixels[i]=new Color(points[i].y, surfaces[i] ? 1f : 0f, 0f, 0f);
+            pixels[i]=new Color(points[i].y, ReferenceEquals(surfaces[i], null) ? 0f : 1f, 0f, 0f);
         surfaceHeights.SetPixels(pixels);
         surfaceHeights.Apply(false,true);
         overlay = new Material(shader) { enableInstancing = true };
         overlay.SetTexture("_SnowHeights",surfaceHeights);
         overlay.SetVector("_SnowGrid",new Vector4(minimum.x,minimum.z,spacing,side));
-        screen = new Mesh { name = "Town Rain screen snow triangle" };
-        screen.vertices = new[] { new Vector3(-1,-1,0), new Vector3(-1,3,0), new Vector3(3,-1,0) };
-        screen.triangles = new[] { 0,1,2 };
+        var unique = new HashSet<Collider>();
+        foreach (var surface in surfaces)
+        {
+            if (ReferenceEquals(surface, null) || !unique.Add(surface) || !surface || surface.attachedRigidbody) continue;
+            var renderer = surface.GetComponentInParent<MeshRenderer>();
+            if (!renderer || receivers.ContainsKey(renderer) || renderer.GetComponentInParent<Animator>()) continue;
+            var slots = new List<int>();
+            var materials = renderer.sharedMaterials;
+            for (int i = 0; i < materials.Length; i++)
+            {
+                var material = materials[i];
+                if (!material || material.renderQueue > 2500 ||
+                    material.GetTag("RenderType", false, "Opaque") != "Opaque" ||
+                    material.IsKeywordEnabled("_ALPHATEST_ON")) continue;
+                string label = (renderer.name + " " + material.name + " " + material.shader.name).ToLowerInvariant();
+                if (label.Contains("foliage") || label.Contains("grassblade") || label.Contains("grass blade") ||
+                    label.Contains("vegetation") || label.Contains("leaves")) continue;
+                slots.Add(i);
+            }
+            receivers.Add(renderer, slots);
+        }
 #if QUEST
         callback = (Camera.CameraCallback)new System.Action<Camera>(Prepare);
         Camera.onPreCull += callback;
@@ -73,49 +81,20 @@ internal sealed class SnowProjection
 
     void Prepare(Camera camera)
     {
-        if (requestedFrame != Time.frameCount || camera.cameraType != CameraType.Game ||
-            (camera != playerView && !camera.stereoEnabled &&
-             camera.clearFlags != CameraClearFlags.Skybox && camera.clearFlags != CameraClearFlags.SolidColor))
+        if (requestedFrame != Time.frameCount || camera != playerView)
         {
             Detach(camera);
             return;
         }
-
-        if (!views.TryGetValue(camera,out var commands))
+        if (views.ContainsKey(camera)) return;
+        var commands = new CommandBuffer { name = "TownRain settled snow" };
+        foreach (var pair in receivers)
         {
-            commands=new CommandBuffer { name="Town Rain snow coating (screen-space)" };
-            views.Add(camera,commands);
-            camera.AddCommandBuffer(Stage,commands);
-            if (!depthRequests.TryGetValue(camera,out var request))
-            {
-                request=new DepthRequest { AddedDepth=(camera.depthTextureMode & DepthTextureMode.Depth)==0 };
-                depthRequests.Add(camera,request);
-            }
-            request.Owners++;
+            if (!pair.Key || !pair.Key.enabled || !pair.Key.gameObject.activeInHierarchy) continue;
+            foreach (var slot in pair.Value) commands.DrawRenderer(pair.Key, overlay, slot, 0);
         }
-        camera.depthTextureMode |= DepthTextureMode.Depth;
-        commands.Clear();
-        var left = InverseViewProjection(camera,Camera.StereoscopicEye.Left);
-        var right = camera.stereoEnabled ? InverseViewProjection(camera,Camera.StereoscopicEye.Right) : left;
-        if (camera.stereoActiveEye == Camera.MonoOrStereoscopicEye.Right) left=right;
-        var properties = propertyBlock;
-        properties.SetMatrix(Left,left);
-        properties.SetMatrix(Right,right);
-        commands.DrawMesh(screen,Matrix4x4.identity,overlay,0,0,properties);
-        if (!logged)
-        {
-            logged=true;
-            MelonLoader.MelonLogger.Msg("Town Rain snow coating uses a single screen pass per view.");
-        }
-    }
-
-    readonly MaterialPropertyBlock propertyBlock = new MaterialPropertyBlock();
-
-    static Matrix4x4 InverseViewProjection(Camera camera, Camera.StereoscopicEye eye)
-    {
-        var view = camera.stereoEnabled ? camera.GetStereoViewMatrix(eye) : camera.worldToCameraMatrix;
-        var projection = camera.stereoEnabled ? camera.GetStereoProjectionMatrix(eye) : camera.projectionMatrix;
-        return (GL.GetGPUProjectionMatrix(projection,true)*view).inverse;
+        views.Add(camera, commands);
+        camera.AddCommandBuffer(Stage, commands);
     }
 
     void Detach(Camera camera)
@@ -124,12 +103,6 @@ internal sealed class SnowProjection
         if (camera) camera.RemoveCommandBuffer(Stage,commands);
         commands.Release();
         views.Remove(camera);
-        var request=depthRequests[camera];
-        if (--request.Owners == 0)
-        {
-            if (camera && request.AddedDepth) camera.depthTextureMode &= ~DepthTextureMode.Depth;
-            depthRequests.Remove(camera);
-        }
     }
 
     internal void Destroy()
@@ -143,7 +116,6 @@ internal sealed class SnowProjection
         removed.AddRange(views.Keys);
         foreach (var camera in removed) Detach(camera);
         Object.Destroy(surfaceHeights);
-        Object.Destroy(screen);
         Object.Destroy(overlay);
     }
 }

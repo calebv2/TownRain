@@ -6,7 +6,7 @@ Shader "TownRain/ScreenSnow"
         Tags { "RenderType"="Transparent" }
         Pass
         {
-            Cull Off ZTest Always ZWrite Off
+            Cull Back ZTest Equal ZWrite Off
             Blend SrcAlpha OneMinusSrcAlpha
             CGPROGRAM
             #pragma target 3.5
@@ -15,15 +15,14 @@ Shader "TownRain/ScreenSnow"
             #pragma multi_compile_instancing
             #pragma multi_compile __ STEREO_INSTANCING_ON STEREO_MULTIVIEW_ON UNITY_SINGLE_PASS_STEREO
             #include "UnityCG.cginc"
-            UNITY_DECLARE_SCREENSPACE_TEXTURE(_CameraDepthTexture);
             sampler2D _SnowHeights;
             float4 _SnowGrid, _SnowLight, _Tint;
-            float4x4 _SnowInverseLeft, _SnowInverseRight;
-            struct Input { float4 vertex:POSITION; UNITY_VERTEX_INPUT_INSTANCE_ID };
+            struct Input { float4 vertex:POSITION; float3 normal:NORMAL; UNITY_VERTEX_INPUT_INSTANCE_ID };
             struct Output
             {
                 float4 pos:SV_POSITION;
-                float2 ndc:TEXCOORD0;
+                float3 world:TEXCOORD0;
+                float3 normal:TEXCOORD1;
                 UNITY_VERTEX_OUTPUT_STEREO
             };
             Output vert(Input input)
@@ -32,36 +31,16 @@ Shader "TownRain/ScreenSnow"
                 Output output;
                 UNITY_INITIALIZE_OUTPUT(Output,output);
                 UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
-                output.pos=float4(input.vertex.xy,0.5,1);
-                output.ndc=input.vertex.xy;
+                output.pos=UnityObjectToClipPos(input.vertex);
+                output.world=mul(unity_ObjectToWorld,input.vertex).xyz;
+                output.normal=UnityObjectToWorldNormal(input.normal);
                 return output;
             }
             fixed4 frag(Output input):SV_Target
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
-                float2 uv=input.ndc*0.5+0.5;
-                #if UNITY_UV_STARTS_AT_TOP
-                    uv.y=1-uv.y;
-                #endif
-                #if defined(UNITY_SINGLE_PASS_STEREO) && !defined(UNITY_STEREO_INSTANCING_ENABLED) && !defined(UNITY_STEREO_MULTIVIEW_ENABLED)
-                    uv=UnityStereoTransformScreenSpaceTex(uv);
-                #endif
-                float depth=UNITY_SAMPLE_SCREENSPACE_TEXTURE(_CameraDepthTexture,uv).r;
-                #if defined(UNITY_REVERSED_Z)
-                    if(depth<=0.000001) discard;
-                #else
-                    if(depth>=0.999999) discard;
-                    depth=lerp(UNITY_NEAR_CLIP_VALUE,1,depth);
-                #endif
-                float4 clipPosition=float4(input.ndc,depth,1);
-                float4 worldH=mul(_SnowInverseLeft,clipPosition);
-                #if defined(UNITY_SINGLE_PASS_STEREO) || defined(UNITY_STEREO_INSTANCING_ENABLED) || defined(UNITY_STEREO_MULTIVIEW_ENABLED)
-                    if(unity_StereoEyeIndex!=0)worldH=mul(_SnowInverseRight,clipPosition);
-                #endif
-                float3 world=worldH.xyz/worldH.w;
-                float3 face=cross(ddy(world),ddx(world));
-                float3 normal=normalize(face);
-                if(dot(normal,_WorldSpaceCameraPos-world)<0)normal=-normal;
+                float3 world=input.world;
+                float3 normal=normalize(input.normal);
                 if(normal.y<=0.51)discard;
                 float2 grid=(world.xz-_SnowGrid.xy)/_SnowGrid.z;
                 float edge=min(min(grid.x,grid.y),min(_SnowGrid.w-1-grid.x,_SnowGrid.w-1-grid.y));
