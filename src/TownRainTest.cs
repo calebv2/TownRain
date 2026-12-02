@@ -22,10 +22,10 @@ using WeatherParticle = UnityEngine.ParticleSystem.EmitParams;
 using Object = UnityEngine.Object;
 
 #if QUEST
-[assembly: MelonInfo(typeof(TownRainTest), "TownRain Quest", "1.7.2", "Town Rain Test")]
+[assembly: MelonInfo(typeof(TownRainTest), "TownRain Quest", "1.8.0", "Town Rain Test")]
 [assembly: MelonGame("Alta", "Att_Quest")]
 #else
-[assembly: MelonInfo(typeof(TownRainTest), "TownRain", "1.7.2", "TownRain")]
+[assembly: MelonInfo(typeof(TownRainTest), "TownRain", "1.8.0", "TownRain")]
 [assembly: MelonGame("Alta", "A Township Tale")]
 #endif
 
@@ -110,7 +110,7 @@ public sealed partial class TownRainTest : MelonMod
         {
             StormHost.Initialize();
             HarmonyInstance.PatchAll(typeof(TownRainTest).Assembly);
-            LoggerInstance.Msg("TownRain 1.7.2 initialized as a dedicated weather server.");
+            LoggerInstance.Msg("TownRain 1.8.0 initialized as a dedicated weather server.");
             return;
         }
 #endif
@@ -141,9 +141,9 @@ public sealed partial class TownRainTest : MelonMod
         Camera.onPreCull += PrepareSky;
         #endif
 #if QUEST
-        LoggerInstance.Msg("TownRain Quest 1.7.2 initialized. Waiting for server weather.");
+        LoggerInstance.Msg("TownRain Quest 1.8.0 initialized. Waiting for server weather.");
 #else
-        LoggerInstance.Msg("TownRain 1.7.2 initialized as a weather client. Waiting for server weather.");
+        LoggerInstance.Msg("TownRain 1.8.0 initialized as a weather client. Waiting for server weather.");
 #endif
     }
 
@@ -367,7 +367,6 @@ public sealed partial class TownRainTest : MelonMod
         if (!shader || !shader.isSupported) { LoggerInstance.Warning("Rain shader unavailable."); return; }
         weatherView = view;
         field = new SurfaceField(view.transform.position);
-        snowCenter = field.Center;
         root = new GameObject("Town Rain Test");
         // Use a layer the headset actually draws, preferring Default.
         root.layer = VisibleLayer(view);
@@ -535,13 +534,7 @@ public sealed partial class TownRainTest : MelonMod
         if (ready && pendingField == null && HorizontalDistanceSquared(head, field.Center) > 34f * 34f)
         {
             pendingField = new SurfaceField(head);
-            if (snow)
-            {
-                snowCenter = head;
-                snowCursor = 0;
-                Array.Clear(snowSurfaces, 0, snowSurfaces.Length);
-                Array.Clear(snowPoints, 0, snowPoints.Length);
-            }
+
         }
         if (pendingField != null)
         {
@@ -557,7 +550,6 @@ public sealed partial class TownRainTest : MelonMod
                 pendingField = null;
             }
         }
-        if (snow && snowCursor < snowPoints.Length) SampleSnowSurface();
     }
 
     void Sample()

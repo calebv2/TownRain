@@ -15,13 +15,6 @@ public sealed partial class TownRainTest
     float runoffBudget, leafBudget;
     MeshRenderer curtain;
     Material curtainMaterial;
-    const int SnowSide = 205;
-    const float SnowSpacing = 0.8f;
-    readonly Vector3[] snowPoints = new Vector3[SnowSide * SnowSide];
-    readonly Vector3[] snowNormals = new Vector3[SnowSide * SnowSide];
-    readonly Collider[] snowSurfaces = new Collider[SnowSide * SnowSide];
-    int snowCursor;
-    Vector3 snowCenter;
     readonly List<SurfaceResidue> residue = new List<SurfaceResidue>();
     SnowProjection snowProjection, meltingSnow;
     float meltStarted, meltCoverage;
@@ -239,45 +232,6 @@ public sealed partial class TownRainTest
         }
     }
 
-    void SampleSnowSurface()
-    {
-        UnityEngine.Profiling.Profiler.BeginSample("Town Rain snow surface scan");
-        try { ScanSnowGrid(); }
-        finally { UnityEngine.Profiling.Profiler.EndSample(); }
-    }
-
-    void ScanSnowGrid()
-    {
-        int end = Math.Min(snowCursor + 128, snowPoints.Length);
-        Vector3 origin = new Vector3(Mathf.Round(snowCenter.x / SnowSpacing), 0,
-            Mathf.Round(snowCenter.z / SnowSpacing)) * SnowSpacing;
-        for (; snowCursor < end; snowCursor++)
-        {
-            float x = origin.x + (snowCursor % SnowSide - SnowSide / 2) * SnowSpacing;
-            float z = origin.z + (snowCursor / SnowSide - SnowSide / 2) * SnowSpacing;
-            if (!SkyHit(x, z, snowCenter.y, out var hit) || hit.rigidbody || hit.normal.y < 0.50f)
-                continue;
-            snowPoints[snowCursor] = hit.point;
-            snowSurfaces[snowCursor] = hit.collider;
-            snowNormals[snowCursor] = hit.normal;
-        }
-        if (snowCursor == snowPoints.Length) BuildSnowCover();
-    }
-
-    void BuildSnowCover()
-    {
-        if (!snowScreenShader || !snowScreenShader.isSupported)
-        {
-            LoggerInstance.Warning("Snow coating shader unavailable.");
-            return;
-        }
-        snowProjection?.Destroy();
-        snowProjection = new SnowProjection(snowScreenShader, root.layer, SnowSide,
-            snowPoints, snowSurfaces, snowNormals);
-        snowView = weatherView;
-        LoggerInstance.Msg(snowProjection.HasSurface ? "Outdoor snow cover mesh ready." : "No exposed snow surface found in scan.");
-    }
-
     Mesh FindNativeSnowflakes()
     {
         var prefab = Resources.Load<GameObject>("network prefabs/SnowfallEffect");
@@ -316,10 +270,13 @@ public sealed partial class TownRainTest
 
     void UpdateSnowCover(float age, StormPattern storm)
     {
-        if (snowProjection == null) return;
+        if (!snowScreenShader || !snowScreenShader.isSupported) return;
+        if (snowProjection == null)
+            snowProjection = new SnowProjection(snowScreenShader,root.layer,SkyHit);
+        snowView = weatherView;
         storm.Evaluate(age, out _, out float snowDose);
         snowProjection.Coverage = Mathf.SmoothStep(0,1f,snowDose / 38f);
-        snowProjection.Draw(weatherView);
+        snowProjection.Draw(weatherView,daylight);
     }
 
     void RetireSurfaceCover()
@@ -363,7 +320,7 @@ public sealed partial class TownRainTest
             meltingSnow.Coverage = meltCoverage * (1f - Mathf.SmoothStep(0,1,(Time.unscaledTime-meltStarted)/240f));
             if (meltingSnow.Coverage <= 0.001f) { meltingSnow.Destroy(); meltingSnow = null; }
             else if (weatherSheltered) meltingSnow.Hide();
-            else meltingSnow.Draw(snowView && snowView.isActiveAndEnabled ? snowView : FindView());
+            else meltingSnow.Draw(snowView && snowView.isActiveAndEnabled ? snowView : FindView(),daylight);
         }
         for (int i = residue.Count - 1; i >= 0; i--)
         {
@@ -385,9 +342,6 @@ public sealed partial class TownRainTest
         if (curtainMaterial) Object.Destroy(curtainMaterial);
         snowProjection?.Destroy(); snowProjection = null;
         curtain = null; curtainMaterial = null;
-        snowCursor = 0;
-        Array.Clear(snowSurfaces, 0, snowSurfaces.Length);
-        Array.Clear(snowPoints, 0, snowPoints.Length);
         runoffArrivals.Clear();
         runoffBudget = leafBudget = 0;
     }
