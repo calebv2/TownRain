@@ -47,6 +47,7 @@ public sealed partial class TownRainTest
         {
             if (!Renderer) return false;
             Renderer.enabled = !sheltered;
+            Started += Time.unscaledDeltaTime * ice;
             float remaining = 1f - Mathf.SmoothStep(0f, 1f, (now - Started) / Duration);
             if (remaining <= 0.001f) return false;
             Material.SetFloat("_Ice", ice);
@@ -265,19 +266,16 @@ public sealed partial class TownRainTest
 
     void BuildSnowCover()
     {
-        Vector3 minimum = new Vector3(
-            (Mathf.Round(snowCenter.x / SnowSpacing) - SnowSide/2) * SnowSpacing, snowCenter.y,
-            (Mathf.Round(snowCenter.z / SnowSpacing) - SnowSide/2) * SnowSpacing);
         if (!snowScreenShader || !snowScreenShader.isSupported)
         {
             LoggerInstance.Warning("Snow coating shader unavailable.");
             return;
         }
         snowProjection?.Destroy();
-        snowProjection = new SnowProjection(snowScreenShader, minimum, SnowSpacing, SnowSide,
+        snowProjection = new SnowProjection(snowScreenShader, root.layer, SnowSide,
             snowPoints, snowSurfaces, snowNormals);
         snowView = weatherView;
-        LoggerInstance.Msg("Snow coating ready on world meshes.");
+        LoggerInstance.Msg(snowProjection.HasSurface ? "Outdoor snow cover mesh ready." : "No exposed snow surface found in scan.");
     }
 
     Mesh FindNativeSnowflakes()
@@ -364,7 +362,8 @@ public sealed partial class TownRainTest
         {
             meltingSnow.Coverage = meltCoverage * (1f - Mathf.SmoothStep(0,1,(Time.unscaledTime-meltStarted)/240f));
             if (meltingSnow.Coverage <= 0.001f) { meltingSnow.Destroy(); meltingSnow = null; }
-            else if (!weatherSheltered) meltingSnow.Draw(snowView && snowView.isActiveAndEnabled ? snowView : FindView());
+            else if (weatherSheltered) meltingSnow.Hide();
+            else meltingSnow.Draw(snowView && snowView.isActiveAndEnabled ? snowView : FindView());
         }
         for (int i = residue.Count - 1; i >= 0; i--)
         {

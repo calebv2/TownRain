@@ -3,83 +3,36 @@ using UnityEngine;
 using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
 
-// Apply the exposure grid only to opaque geometry found by the outdoor surface scan.
 internal sealed class SnowProjection
 {
-    const CameraEvent Stage = CameraEvent.BeforeForwardAlpha;
+    readonly GameObject surfaceObject;
     readonly Material overlay;
-    readonly Texture2D surfaceHeights;
     readonly Mesh sampledGround;
-    readonly Material groundOverlay;
-    readonly Dictionary<MeshRenderer, List<int>> receivers = new Dictionary<MeshRenderer, List<int>>();
-    readonly Dictionary<Camera, CommandBuffer> views = new Dictionary<Camera, CommandBuffer>();
-    readonly List<Camera> removed = new List<Camera>();
-    int requestedFrame = -99;
-    Camera playerView;
-#if QUEST
-    readonly Camera.CameraCallback callback;
-#endif
     internal float Coverage;
 
-    internal SnowProjection(Shader shader, Vector3 minimum, float spacing, int side,
-        Vector3[] points, Collider[] surfaces, Vector3[] normals)
+    internal SnowProjection(Shader shader, int layer, int side, Vector3[] points, Collider[] surfaces, Vector3[] normals)
     {
-        surfaceHeights = new Texture2D(side,side,TextureFormat.RGBAFloat,false,true)
-        {
-            filterMode=FilterMode.Point, wrapMode=TextureWrapMode.Clamp
-        };
-        var pixels = new Color[points.Length];
-        for (int i=0;i<points.Length;i++)
-            pixels[i]=new Color(points[i].y, ReferenceEquals(surfaces[i], null) ? 0f : 1f, 0f, 0f);
-        surfaceHeights.SetPixels(pixels);
-        surfaceHeights.Apply(false,true);
-        overlay = new Material(shader) { enableInstancing = true };
-        overlay.SetTexture("_SnowHeights",surfaceHeights);
-        overlay.SetVector("_SnowGrid",new Vector4(minimum.x,minimum.z,spacing,side));
-        var unique = new HashSet<Collider>();
-        var ground = new HashSet<Collider>();
+        var valid = new HashSet<Collider>();
+        var checkedSurfaces = new HashSet<Collider>();
         foreach (var surface in surfaces)
         {
-            if (ReferenceEquals(surface, null) || !unique.Add(surface) || !surface || surface.attachedRigidbody) continue;
-            if (surface.GetComponentInParent<Animator>()) continue;
-            var renderer = surface.GetComponent<MeshRenderer>();
-            if (!renderer)
-            {
-                ground.Add(surface);
-                continue;
-            }
-            if (receivers.ContainsKey(renderer)) continue;
-            var slots = new List<int>();
-            var materials = renderer.sharedMaterials;
-            for (int i = 0; i < materials.Length; i++)
-            {
-                var material = materials[i];
-                if (!material || material.renderQueue > 2500 ||
-                    material.GetTag("RenderType", false, "Opaque") != "Opaque" ||
-                    material.IsKeywordEnabled("_ALPHATEST_ON")) continue;
-                string label = (renderer.name + " " + material.name + " " + material.shader.name).ToLowerInvariant();
-                if (label.Contains("foliage") || label.Contains("grassblade") || label.Contains("grass blade") ||
-                    label.Contains("vegetation") || label.Contains("leaves")) continue;
-                slots.Add(i);
-            }
-            receivers.Add(renderer, slots);
+            if (ReferenceEquals(surface,null) || !checkedSurfaces.Add(surface) || !surface ||
+                surface.attachedRigidbody || surface.GetComponentInParent<Animator>()) continue;
+            valid.Add(surface);
         }
-        sampledGround = BuildGroundMesh(side, points, normals, surfaces, ground);
-        if (sampledGround)
-        {
-            groundOverlay = new Material(overlay);
-            groundOverlay.SetTexture("_SnowHeights", surfaceHeights);
-            groundOverlay.SetVector("_SnowGrid", new Vector4(minimum.x, minimum.z, spacing, side));
-            groundOverlay.SetInt("_DepthTest", (int)CompareFunction.LessEqual);
-        }
-#if QUEST
-        callback = (Camera.CameraCallback)new System.Action<Camera>(Prepare);
-        Camera.onPreCull += callback;
-#else
-        Camera.onPreCull += Prepare;
-#endif
+        sampledGround = BuildGroundMesh(side,points,normals,surfaces,valid);
+        if (!sampledGround) return;
+        surfaceObject = new GameObject("TownRain snow cover");
+        surfaceObject.SetActive(false);
+        surfaceObject.layer = layer;
+        surfaceObject.AddComponent<MeshFilter>().sharedMesh = sampledGround;
+        overlay = new Material(shader);
+        overlay.renderQueue = 2998;
+        var renderer = surfaceObject.AddComponent<MeshRenderer>();
+        renderer.sharedMaterial = overlay;
+        renderer.shadowCastingMode = ShadowCastingMode.Off;
+        renderer.receiveShadows = false;
     }
-
     static Mesh BuildGroundMesh(int side, Vector3[] points, Vector3[] normals, Collider[] surfaces, HashSet<Collider> ground)
     {
         if (ground.Count == 0) return null;
@@ -97,7 +50,7 @@ internal sealed class SnowProjection
                 last = current;
             }
             owners[i] = owner;
-            vertices[i] = points[i] + normals[i] * 0.015f;
+            vertices[i] = points[i] + normals[i] * 0.024f;
         }
         for (int z = 0; z < side - 1; z++)
         for (int x = 0; x < side - 1; x++)
@@ -116,79 +69,39 @@ internal sealed class SnowProjection
 
         void AddTriangle(int a, int b, int c)
         {
-            if (owners[a] == 0 || owners[a] != owners[b] || owners[a] != owners[c]) return;
+            if (owners[a] == 0 || owners[b] == 0 || owners[c] == 0) return;
             // A consistent tangent plane keeps the coating from bridging steps or cliffs.
             Vector3 ab = points[b] - points[a], ac = points[c] - points[a];
-            if (Mathf.Abs(Vector3.Dot(normals[a], ab)) > .09f ||
-                Mathf.Abs(Vector3.Dot(normals[a], ac)) > .09f ||
-                Mathf.Abs(Vector3.Dot(normals[b], ac-ab)) > .09f) return;
+            if (Mathf.Abs(Vector3.Dot(normals[a], ab)) > .15f ||
+                Mathf.Abs(Vector3.Dot(normals[a], ac)) > .15f ||
+                Mathf.Abs(Vector3.Dot(normals[b], ac-ab)) > .15f) return;
             triangles.Add(a); triangles.Add(b); triangles.Add(c);
         }
     }
 
+    internal bool HasSurface => sampledGround;
     internal void Draw(Camera view)
     {
-        if (Coverage <= 0.001f || !view) return;
-        requestedFrame = Time.frameCount;
-        playerView = view;
-        removed.Clear();
-        foreach (var camera in views.Keys)
-            if (!camera || !camera.isActiveAndEnabled) removed.Add(camera);
-        foreach (var camera in removed) Detach(camera);
+        if (!surfaceObject) return;
+        if (Coverage <= .001f || !view) { Hide(); return; }
         var sun = RenderSettings.sun;
-        float day = sun ? Mathf.InverseLerp(-0.12f,0.55f,-sun.transform.forward.y) : 1f;
-        var light = sun ? -sun.transform.forward : new Vector3(-0.34f,0.82f,0.45f);
-        var tint = new Color(Mathf.Lerp(0.39f,0.86f,day),
-            Mathf.Lerp(0.48f,0.91f,day),Mathf.Lerp(0.61f,0.97f,day),Coverage);
-        overlay.SetVector("_SnowLight", light);
-        overlay.SetColor("_Tint", tint);
-        if (groundOverlay)
-        {
-            groundOverlay.SetVector("_SnowLight", light);
-            groundOverlay.SetColor("_Tint", tint);
-        }
+        float day = sun ? Mathf.InverseLerp(-.12f,.55f,-sun.transform.forward.y) : 1f;
+        overlay.SetVector("_SnowLight", sun ? -sun.transform.forward : new Vector3(-.34f,.82f,.45f));
+        overlay.SetColor("_Tint", new Color(Mathf.Lerp(.39f,.86f,day), Mathf.Lerp(.48f,.91f,day),
+            Mathf.Lerp(.61f,.97f,day), Coverage));
+        if (!surfaceObject.activeSelf) surfaceObject.SetActive(true);
     }
 
-    void Prepare(Camera camera)
+    internal void Hide()
     {
-        if (requestedFrame != Time.frameCount || (camera != playerView && !camera.stereoEnabled))
-        {
-            Detach(camera);
-            return;
-        }
-        if (views.ContainsKey(camera)) return;
-        var commands = new CommandBuffer { name = "TownRain settled snow" };
-        if (sampledGround) commands.DrawMesh(sampledGround, Matrix4x4.identity, groundOverlay, 0, 0);
-        foreach (var pair in receivers)
-        {
-            if (!pair.Key || !pair.Key.enabled || !pair.Key.gameObject.activeInHierarchy) continue;
-            foreach (var slot in pair.Value) commands.DrawRenderer(pair.Key, overlay, slot, 0);
-        }
-        views.Add(camera, commands);
-        camera.AddCommandBuffer(Stage, commands);
-    }
-
-    void Detach(Camera camera)
-    {
-        if (!views.TryGetValue(camera,out var commands)) return;
-        if (camera) camera.RemoveCommandBuffer(Stage,commands);
-        commands.Release();
-        views.Remove(camera);
+        if (surfaceObject && surfaceObject.activeSelf) surfaceObject.SetActive(false);
     }
 
     internal void Destroy()
     {
-#if QUEST
-        Camera.onPreCull -= callback;
-#else
-        Camera.onPreCull -= Prepare;
-#endif
-        removed.Clear();
-        removed.AddRange(views.Keys);
-        foreach (var camera in removed) Detach(camera);
+        Hide();
+        if (surfaceObject) Object.Destroy(surfaceObject);
         if (sampledGround) Object.Destroy(sampledGround);
-        if (groundOverlay) Object.Destroy(groundOverlay);
-        Object.Destroy(surfaceHeights);
-        Object.Destroy(overlay);
+        if (overlay) Object.Destroy(overlay);
     }
 }

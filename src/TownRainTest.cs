@@ -22,10 +22,10 @@ using WeatherParticle = UnityEngine.ParticleSystem.EmitParams;
 using Object = UnityEngine.Object;
 
 #if QUEST
-[assembly: MelonInfo(typeof(TownRainTest), "TownRain Quest", "1.7.1", "Town Rain Test")]
+[assembly: MelonInfo(typeof(TownRainTest), "TownRain Quest", "1.7.2", "Town Rain Test")]
 [assembly: MelonGame("Alta", "Att_Quest")]
 #else
-[assembly: MelonInfo(typeof(TownRainTest), "TownRain", "1.7.1", "TownRain")]
+[assembly: MelonInfo(typeof(TownRainTest), "TownRain", "1.7.2", "TownRain")]
 [assembly: MelonGame("Alta", "A Township Tale")]
 #endif
 
@@ -71,7 +71,7 @@ public sealed partial class TownRainTest : MelonMod
     readonly WeatherRegions weatherRegions = new WeatherRegions();
     bool weatherSheltered;
     int sharedGeneration = -1;
-    bool sharedRain, thawField;
+    bool sharedRain;
     StormSound sound;
     MelonPreferences_Entry<float> flash, rainVolume;
     Vector3 strikeAnchor;
@@ -110,7 +110,7 @@ public sealed partial class TownRainTest : MelonMod
         {
             StormHost.Initialize();
             HarmonyInstance.PatchAll(typeof(TownRainTest).Assembly);
-            LoggerInstance.Msg("TownRain 1.7.1 initialized as a dedicated weather server.");
+            LoggerInstance.Msg("TownRain 1.7.2 initialized as a dedicated weather server.");
             return;
         }
 #endif
@@ -141,9 +141,9 @@ public sealed partial class TownRainTest : MelonMod
         Camera.onPreCull += PrepareSky;
         #endif
 #if QUEST
-        LoggerInstance.Msg("TownRain Quest 1.7.1 initialized. Waiting for server weather.");
+        LoggerInstance.Msg("TownRain Quest 1.7.2 initialized. Waiting for server weather.");
 #else
-        LoggerInstance.Msg("TownRain 1.7.1 initialized as a weather client. Waiting for server weather.");
+        LoggerInstance.Msg("TownRain 1.7.2 initialized as a weather client. Waiting for server weather.");
 #endif
     }
 
@@ -176,7 +176,7 @@ public sealed partial class TownRainTest : MelonMod
         var channel = StormChannel.Local;
         if (shared != channel || (sharedRain && !channel))
         {
-            if (sharedRain || thawField) StopRain();
+            if (sharedRain) StopRain();
             ClearSurfaceResidue();
             weatherRegions.Reset();
             sharedRain = false; sharedGeneration = -1; shared = channel;
@@ -203,21 +203,13 @@ public sealed partial class TownRainTest : MelonMod
         }
         if (weatherSheltered)
         {
-            if (sharedRain || thawField) StopRain();
+            if (sharedRain) StopRain();
             sharedRain = false;
             return;
         }
         if (!channel.active)
         {
-            if (sharedRain)
-            {
-                if (channel.Cold > 0) DropPuddleSurface();
-                StopRain(leaveResidue: true);
-            }
-            if (channel.Cold > 0 && weatherShader)
-                DrawThawingPuddles(view, channel.Cold);
-            else if (thawField)
-                StopRain(leaveResidue: true);
+            if (sharedRain) StopRain(leaveResidue: true);
             sharedRain = false; sharedGeneration = channel.generation;
             return;
         }
@@ -226,7 +218,6 @@ public sealed partial class TownRainTest : MelonMod
         {
             snow = channel.weather == StormChannel.Snow;
             bool sameStorm = sharedRain && sharedGeneration == channel.generation;
-            if (thawField) DropPuddleSurface();
             Begin(view, sameStorm, !sameStorm);
             if (!root) return;
             sharedRain = true; sharedGeneration = channel.generation;
@@ -266,16 +257,7 @@ public sealed partial class TownRainTest : MelonMod
         if (stormMaterial) UpdateStormLighting();
         UpdateRainCurtain(age, intensity);
         RefreshSurfaces();
-        if (snow)
-        {
-            UpdateSnowCover(precipitationAge, stormPattern);
-            if (puddleRenderer && cold > 0 && !puddleRenderer.enabled)
-            {
-                rainDose = FillSeconds;
-                GrowPuddles();
-                puddleRenderer.enabled = true;
-            }
-        }
+        if (snow) UpdateSnowCover(precipitationAge, stormPattern);
         if (waterMaterial) waterMaterial.SetFloat("_Ice", Mathf.Clamp01(cold / 110f));
         SurfaceField emissionField = field;
         if (pendingField != null && pendingField.Count > 0 &&
@@ -578,34 +560,6 @@ public sealed partial class TownRainTest : MelonMod
         if (snow && snowCursor < snowPoints.Length) SampleSnowSurface();
     }
 
-    void DrawThawingPuddles(Camera view, float cold)
-    {
-        if (!thawField || !root)
-        {
-            root = new GameObject("Thawing puddles");
-            root.layer = VisibleLayer(view);
-            weatherView = view;
-            field = new SurfaceField(view.transform.position);
-            thawField = true;
-            ready = false;
-        }
-        if (HorizontalDistanceSquared(view.transform.position,field.Center) > 34f*34f)
-        {
-            DropPuddleSurface();
-            field = new SurfaceField(view.transform.position);
-            ready = false;
-        }
-        Sample();
-        if (!puddleRenderer || !waterMaterial) return;
-        if (!puddleRenderer.enabled)
-        {
-            rainDose = FillSeconds;
-            GrowPuddles();
-            puddleRenderer.enabled = true;
-        }
-        waterMaterial.SetFloat("_Ice",Mathf.Clamp01(cold/110f));
-    }
-
     void Sample()
     {
         if (ready) return;
@@ -643,10 +597,10 @@ public sealed partial class TownRainTest : MelonMod
             target.Normals[target.Count] = hit.normal;
             target.Lanes[target.Count++] = hit.point;
             float distance = HorizontalDistanceSquared(hit.point, target.Center);
-            if (!thawField && !snow && target.Eaves.Count < 72 && hit.point.y > target.Center.y + 0.8f &&
+            if (!snow && target.Eaves.Count < 72 && hit.point.y > target.Center.y + 0.8f &&
                 distance < 42f * 42f)
                 SampleEave(target, hit);
-            if (target.Pools.Count < 140 && hash % 94 == 0 && hit.normal.y > 0.997f)
+            if (!snow && target.Pools.Count < 140 && hash % 94 == 0 && hit.normal.y > 0.997f)
                 TryPuddle(target, hit, new System.Random(unchecked((int)hash)));
         }
     }
@@ -887,7 +841,6 @@ public sealed partial class TownRainTest : MelonMod
 
     void StopRain(bool keepSound = false, bool leaveResidue = false)
     {
-        thawField = false;
         if (!keepSound) sound?.End();
         HouseSkyWeather.SetWeather(0, false);
         if (leaveResidue) RetireSurfaceCover();
