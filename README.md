@@ -19,6 +19,14 @@ The server schedules the storms. Players install the mod on their clients to see
 
 Install [TownRain.Quest.dll](https://github.com/calebv2/TownRain/releases/download/v1.5.3-quest.1/TownRain.Quest.dll) in the `Mods` folder of an existing LemonLoader-enabled Quest installation. Restart the game and join a server running TownRain. The Quest build has been compiled with Android shaders for OpenGL ES 3 and Vulkan. Headset testing is pending.
 
+## Frozen water preview
+
+Install the [1.7.0 preview](https://github.com/calebv2/TownRain/releases/tag/v1.7.0-preview.1) on the dedicated server and each participating client. Use `TownRain.dll` for Windows and `TownRain.Quest.dll` for standalone Quest.
+
+During snowfall, puddles ice over first. On supported outdoor ponds, shallow water freezes before deep water. Thick ice supports players. With smooth locomotion, walk onto the ice and release the stick to coast. Steering changes direction gradually. The server tracks the cold through weather changes so joining players can see a partially frozen or thawing lake.
+
+To try it, run `townweather start snow 30` and visit a pond. Allow several minutes after cloud buildup for solid ice near shore. Use `townweather clear` to start the thaw. Ponds need a recognizable flat water mesh, and solid footing requires readable mesh geometry. Headset playtesting is pending.
+
 ## Server owner commands
 
 Run these through the server console or a server command interface with owner permissions.

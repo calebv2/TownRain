@@ -23,6 +23,7 @@ try {
         '-logFile',('"' + $buildLog + '"')
     ) -WindowStyle Hidden -Wait -PassThru
     if ($editor.ExitCode -ne 0) { throw "Unity build failed. See $buildLog." }
+    if (Select-String -LiteralPath $buildLog -Pattern 'Shader error in' -Quiet) { throw "Shader compilation failed. See $buildLog." }
     if ($Target -eq 'Quest') {
         & $Dotnet build TownRain.Quest.csproj -c Release "-p:QuestReferences=$References"
         if ($LASTEXITCODE -ne 0) { throw 'Quest compilation failed.' }

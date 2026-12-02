@@ -42,12 +42,13 @@ public sealed partial class TownRainTest
         internal Color Tint;
         internal Vector3[] Full, Centers, Current;
 
-        internal bool Update(float now, bool sheltered)
+        internal bool Update(float now, bool sheltered, float ice)
         {
             if (!Renderer) return false;
             Renderer.enabled = !sheltered;
             float remaining = 1f - Mathf.SmoothStep(0f, 1f, (now - Started) / Duration);
             if (remaining <= 0.001f) return false;
+            Material.SetFloat("_Ice", ice);
             Material.SetColor("_Tint", new Color(Tint.r, Tint.g, Tint.b, Tint.a * remaining));
             if (Full != null)
             {
@@ -331,7 +332,7 @@ public sealed partial class TownRainTest
                 foreach (var point in patch) centers[vertex++] = patch[0];
             Retire(new SurfaceResidue {
                 Renderer=puddleRenderer, Mesh=puddleMesh, Material=waterMaterial, Texture=waterTexture,
-                Full=(Vector3[])wetVertices.Clone(), Current=wetVertices, Centers=centers, Duration=150f
+                Full=(Vector3[])wetVertices.Clone(), Current=wetVertices, Centers=centers, Duration=150f + (shared ? shared.Cold/5f : 0f)
             });
             waterMaterial = null;
             waterTexture = null;
@@ -365,7 +366,7 @@ public sealed partial class TownRainTest
         }
         for (int i = residue.Count - 1; i >= 0; i--)
         {
-            if (residue[i].Update(Time.unscaledTime, weatherSheltered)) continue;
+            if (residue[i].Update(Time.unscaledTime, weatherSheltered, shared ? Mathf.Clamp01(shared.Cold/110f) : 0f)) continue;
             residue[i].Destroy();
             residue.RemoveAt(i);
         }

@@ -119,6 +119,17 @@ internal sealed class StormChannel : MonoBehaviour
 #endif
 {
     const EntityMessageType Wire = (EntityMessageType)242;
+    const EntityMessageType IceWire = (EntityMessageType)243;
+    bool iceProtocol;
+    internal bool SupportsIce => iceProtocol;
+    int initialCold;
+    internal const int MaxCold = 1800;
+    internal static float ColdAt(int initial, int kind, float age, int cloud)
+    {
+        age = Mathf.Max(0f, age);
+        return Mathf.Clamp(initial + (kind == Snow ? Mathf.Max(0f, age - cloud) : -age * 5f), 0f, MaxCold);
+    }
+    internal float Cold => ColdAt(initialCold, weather, Time.unscaledTime - startTime, buildupSeconds);
     internal const int Clear = 0, Rain = 1, Snow = 2;
     internal const int MaxStormSeconds = 5400;
     const int MaxAgeTicks = MaxStormSeconds * 100;
@@ -129,12 +140,20 @@ internal sealed class StormChannel : MonoBehaviour
         actor = player;
 #if QUEST
         receiver = (SerializeMethod)new System.Action<IPlayer, Stream>(ReceiveClient);
+        iceReceiver = (SerializeMethod)new System.Action<IPlayer, Stream>(ReceiveIceClient);
+        actor.Entity.MessageHandler.SetHandler(IceWire, iceReceiver);
         actor.Entity.MessageHandler.SetHandler(Wire, receiver);
 #else
         if (TownRainTest.IsDedicatedHost)
+        {
             actor.Entity.MessageHandler.SetHandler(Wire, ReceiveHost);
+            actor.Entity.MessageHandler.SetHandler(IceWire, ReceiveIceHost);
+        }
         else
+        {
             actor.Entity.MessageHandler.SetHandler(Wire, ReceiveClient);
+            actor.Entity.MessageHandler.SetHandler(IceWire, ReceiveIceClient);
+        }
 #endif
     }
 
@@ -144,7 +163,13 @@ internal sealed class StormChannel : MonoBehaviour
     static int hostGeneration = schedule.Next(1, 65000);
     internal const int MaxRainSeconds = 15 * 60;
     internal const int MaxSnowSeconds = 60 * 60;
-    static int hostWeather;
+    static int hostWeather, hostInitialCold;
+    internal static float HostCold => ColdAt(hostInitialCold,hostWeather,Time.realtimeSinceStartup-started,buildup);
+    internal static void CollectIceObservers(List<Vector3> positions)
+    {
+        foreach (var channel in listeners)
+            if (channel && channel.actor) positions.Add(channel.actor.RealFeetPosition);
+    }
     internal static MelonPreferences_Entry<int> SnowChance;
     static int buildup, steady, clearing;
     internal static WeatherRange FirstStormWait, ClearPeriod, CloudBuild, RainLength, SnowLength, Clearing;
@@ -155,7 +180,7 @@ internal sealed class StormChannel : MonoBehaviour
 
     internal static void ResetHost()
     {
-        listeners.Clear(); hostGeneration=schedule.Next(1, 65000); hostWeather=Clear;
+        listeners.Clear(); hostGeneration=schedule.Next(1, 65000); hostWeather=Clear; hostInitialCold=0;
         scheduled=false; hasOrigin=false; buildup=steady=clearing=0;
     }
 
@@ -219,6 +244,7 @@ internal sealed class StormChannel : MonoBehaviour
 
     static void EndStorm(float now)
     {
+        hostInitialCold = Mathf.RoundToInt(ColdAt(hostInitialCold, hostWeather, now-started, buildup));
         hostWeather = Clear;
         buildup = steady = clearing = 0;
         nextChange = now + ClearPeriod.Pick(schedule);
@@ -228,6 +254,7 @@ internal sealed class StormChannel : MonoBehaviour
     static void BeginStorm(int kind, int total, float now, bool manual)
     {
         scheduled = true;
+        hostInitialCold = Mathf.RoundToInt(ColdAt(hostInitialCold, hostWeather, now-started, buildup));
         hostWeather = kind;
         buildup = CloudBuild.Pick(schedule, manual ? total / 4 : total - 2);
         int remaining = total - buildup;
@@ -248,9 +275,12 @@ internal sealed class StormChannel : MonoBehaviour
             }
     }
 
-    void ReceiveHost(IPlayer sender, Stream stream)
+    void ReceiveIceHost(IPlayer sender, Stream stream) => AcceptHello(sender, stream, true);
+    void ReceiveHost(IPlayer sender, Stream stream) => AcceptHello(sender, stream, false);
+    void AcceptHello(IPlayer sender, Stream stream, bool withIce)
     {
         if (!stream.IsReadingOnServerNonLocalTest() || sender == null || !ReferenceEquals(sender, actor.NetworkPlayer)) return;
+        iceProtocol = withIce;
         listeners.Add(this);
         ChooseOrigin(this);
         Reply();
@@ -263,7 +293,13 @@ internal sealed class StormChannel : MonoBehaviour
         int x=Mathf.Clamp(Mathf.RoundToInt(hostOrigin.x),-100000,100000);
         int y=Mathf.Clamp(Mathf.RoundToInt(hostOrigin.y),-100000,100000);
         int z=Mathf.Clamp(Mathf.RoundToInt(hostOrigin.z),-100000,100000);
-        InternalMessage.SendToPlayers(actor.Entity,Wire,(_,s)=>Transfer(s,ref id,ref state,ref age,ref x,ref y,ref z,ref build,ref hold,ref fade),
+        int cold = hostInitialCold;
+        if (iceProtocol && hostWeather == Clear)
+            age = Mathf.RoundToInt(Mathf.Clamp(Time.realtimeSinceStartup-started, 0, MaxStormSeconds)*100f);
+        InternalMessage.SendToPlayers(actor.Entity,iceProtocol ? IceWire : Wire,(_,s)=>{
+            Transfer(s,ref id,ref state,ref age,ref x,ref y,ref z,ref build,ref hold,ref fade);
+            if (iceProtocol) s.SerializeInteger(ref cold,0,MaxCold);
+        },
             NetworkEntity.SyncChannel,new IPlayer[]{actor.NetworkPlayer});
     }
 #endif
@@ -280,7 +316,7 @@ internal sealed class StormChannel : MonoBehaviour
     int probes;
 #if QUEST
     static readonly SerializeMethod Empty = (SerializeMethod)new System.Action<IPlayer, Stream>((_, stream) => {});
-    SerializeMethod receiver;
+    SerializeMethod receiver, iceReceiver;
     internal static StormChannel Local { get; private set; }
     public static implicit operator bool(StormChannel value) => value != null;
 
@@ -309,14 +345,17 @@ internal sealed class StormChannel : MonoBehaviour
 #endif
         if (!actor || !actor.IsLocalPlayer || !actor.Entity.IsSendingMessages || NetworkSceneManager.IsServer ||
             Time.realtimeSinceStartup<nextHello) return;
+        var wire = (connected ? iceProtocol : probes % 2 == 0) ? IceWire : Wire;
         nextHello=Time.realtimeSinceStartup+(connected?8f:(++probes<=3?2f:60f));
 #if QUEST
-        InternalMessage.SendToServer(actor.Entity.Cast<INetworkEntity>(), Wire, Empty, NetworkEntity.SyncChannel);
+        InternalMessage.SendToServer(actor.Entity.Cast<INetworkEntity>(), wire, Empty, NetworkEntity.SyncChannel);
 #else
-        InternalMessage.SendToServer(actor.Entity, Wire, (_,stream)=>{}, NetworkEntity.SyncChannel);
+        InternalMessage.SendToServer(actor.Entity, wire, (_,stream)=>{}, NetworkEntity.SyncChannel);
 #endif
     }
-    void ReceiveClient(IPlayer sender, Stream stream)
+    void ReceiveIceClient(IPlayer sender, Stream stream) => ReadWeather(sender,stream,true);
+    void ReceiveClient(IPlayer sender, Stream stream) => ReadWeather(sender,stream,false);
+    void ReadWeather(IPlayer sender, Stream stream, bool withIce)
     {
 #if QUEST
         if (!stream.IsReading || NetworkSceneManager.IsServer || !actor || !actor.IsLocalPlayer) return;
@@ -325,6 +364,9 @@ internal sealed class StormChannel : MonoBehaviour
 #endif
         int id=0,state=0,age=0,x=0,y=0,z=0,build=0,hold=0,fade=0;
         Transfer(stream,ref id,ref state,ref age,ref x,ref y,ref z,ref build,ref hold,ref fade);
+        iceProtocol = withIce;
+        initialCold = 0;
+        if (withIce) stream.SerializeInteger(ref initialCold,0,MaxCold);
         float stamp=Time.unscaledTime-age*0.01f;
         if (!connected || id!=generation || Mathf.Abs(stamp-startTime)>0.4f) startTime=stamp;
         buildupSeconds=build; steadySeconds=hold; clearingSeconds=fade;
