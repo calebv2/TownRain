@@ -14,7 +14,7 @@ Shader "TownRain/ScreenSnow"
             #pragma multi_compile_instancing
             #pragma multi_compile __ STEREO_INSTANCING_ON STEREO_MULTIVIEW_ON UNITY_SINGLE_PASS_STEREO
             #include "UnityCG.cginc"
-            float4 _SnowLight, _Tint;
+            float4 _SnowLight, _Tint, _SnowNearRect;
             struct Input { float4 vertex:POSITION; float3 normal:NORMAL; fixed4 tint:COLOR; UNITY_VERTEX_INPUT_INSTANCE_ID };
             struct Output
             {
@@ -47,6 +47,7 @@ Shader "TownRain/ScreenSnow"
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
                 float3 world=input.world;
+                if (all(world.xz>=_SnowNearRect.xy) && all(world.xz<_SnowNearRect.zw)) discard;
                 float3 normal=normalize(input.normal);
                 float drift=grain(world.xz*.31);
                 float detail=grain(world.xz*2.4);

@@ -32,7 +32,7 @@ internal sealed class WeatherRegions
             value.StartsWith("Cave Layer", StringComparison.OrdinalIgnoreCase);
     }
 
-    static bool IsExcluded(LocationChunk chunk)
+    internal static bool IsExcluded(LocationChunk chunk)
     {
         return chunk && (IsCaveLayer(chunk) ||
             IsExcluded(chunk.ChunkRegion, chunk.ChunkIdentifier, chunk.name));

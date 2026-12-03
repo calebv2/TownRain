@@ -6,7 +6,9 @@ using Object = UnityEngine.Object;
 internal sealed class SnowProjection
 {
     internal delegate bool Probe(float x, float z, float height, out RaycastHit hit);
-    const int Width = 32;
+    readonly int Width;
+    readonly bool distant;
+    readonly SnowProjection horizon;
 #if QUEST
     const int Radius = 4, Budget = 72, Fine = 48;
 #else
@@ -30,6 +32,7 @@ internal sealed class SnowProjection
 
     sealed class Tile
     {
+        internal Vector3[] FlakeLanes;
         internal Mesh Mesh;
         internal GameObject Object;
         internal int Resolution;
@@ -42,11 +45,14 @@ internal sealed class SnowProjection
     }
     struct Job { internal Vector2Int Key; internal int Cells; }
 
-    internal SnowProjection(Shader shader,int layer,Probe probe)
+    internal SnowProjection(Shader shader,int layer,Probe probe,bool distant=false)
     {
         this.probe = probe;
+        this.distant = distant;
+        Width = distant ? 96 : 32;
+        if (!distant) horizon = new SnowProjection(shader,layer,probe,true);
         material = new Material(shader) { renderQueue = 2998 };
-        root = new GameObject("TownRain snow tiles") { layer=layer };
+        root = new GameObject(distant ? "TownRain distant snow tiles" : "TownRain snow tiles") { layer=layer };
     }
 
     static int Ring(Vector2Int a,Vector2Int b) =>
@@ -60,7 +66,11 @@ internal sealed class SnowProjection
         allowed.Clear();
         expired.Clear();
         foreach(var pair in cache)
-            if(Ring(pair.Key,at)>Radius+1) expired.Add(pair.Key);
+        {
+            int ring=Ring(pair.Key,at);
+            if(ring>Radius+1) expired.Add(pair.Key);
+            else if(pair.Value.Object) pair.Value.Object.SetActive(ring<=Radius);
+        }
         foreach(var key in expired) { cache[key].Release(); cache.Remove(key); }
         // Give newcomers an immediate broad layer. Swap each tile only after its finer mesh is ready.
         for(int ring=0;ring<=Radius;ring++)
@@ -74,7 +84,7 @@ internal sealed class SnowProjection
                 if(!exists || (retry && (ring>1 || tile.Resolution==Coarse)) || (ring>2 && tile.Resolution>Coarse))
                     jobs.Enqueue(new Job { Key=key,Cells=Coarse });
             }
-            if(ring==1 || ring==2)
+            if(!distant && (ring==1 || ring==2))
             {
                 int reach=ring-1;
                 for(int z=-reach;z<=reach;z++) for(int x=-reach;x<=reach;x++)
@@ -94,6 +104,14 @@ internal sealed class SnowProjection
     {
         if (!view) { Hide(); return; }
         var pos=view.transform.position;
+        if (horizon != null)
+        {
+            var ax=Mathf.FloorToInt(pos.x/Width); var az=Mathf.FloorToInt(pos.z/Width);
+            horizon.material.SetVector("_SnowNearRect",new Vector4((ax-Radius)*Width,(az-Radius)*Width,
+                (ax+Radius+1)*Width,(az+Radius+1)*Width));
+            horizon.Coverage=Coverage;
+            horizon.Draw(view,daylight);
+        }
         var at=new Vector2Int(Mathf.FloorToInt(pos.x/Width),Mathf.FloorToInt(pos.z/Width));
         if(!scheduled || at!=center || (jobs.Count==0 && Time.unscaledTime>=nextRefresh)) Schedule(at);
         if(jobs.Count>0) Scan(jobs.Peek(),pos.y);
@@ -110,7 +128,7 @@ internal sealed class SnowProjection
     {
         int side=job.Cells+1, count=side*side;
         float spacing=(float)Width/job.Cells;
-        int end=Mathf.Min(cursor+Budget,count);
+        int end=Mathf.Min(cursor+(distant ? Budget/4 : Budget-Budget/4),count);
         for(;cursor<end;cursor++)
         {
             float x=job.Key.x*Width+(cursor%side)*spacing;
@@ -150,6 +168,12 @@ internal sealed class SnowProjection
             else { Add(a,c,b); Add(b,c,d); }
         }
         if(indices.Count==0) return tile;
+        if (distant)
+        {
+            tile.FlakeLanes = new Vector3[12];
+            for(int j=0;j<tile.FlakeLanes.Length;j++)
+                tile.FlakeLanes[j]=points[indices[j*indices.Count/tile.FlakeLanes.Length]];
+        }
         var verts=new Vector3[uses.Length]; var norms=new Vector3[uses.Length];
         var colors=new Color32[uses.Length];
         var origin=new Vector3(job.Key.x*Width,0,job.Key.y*Width);
@@ -182,10 +206,22 @@ internal sealed class SnowProjection
             uses[a]++; uses[b]++; uses[c]++;
         }
     }
-    internal void Hide() { if(root.activeSelf) root.SetActive(false); }
+    internal bool TryDistantFlake(Vector3 head,float width,System.Random rng,out Vector3 point)
+    {
+        point=Vector3.zero;
+        float dx=((float)rng.NextDouble()-.5f)*width*3;
+        float dz=((float)rng.NextDouble()-.5f)*width*3;
+        var key=new Vector2Int(Mathf.FloorToInt((head.x+dx)/horizon.Width),Mathf.FloorToInt((head.z+dz)/horizon.Width));
+        if(!horizon.cache.TryGetValue(key,out var tile) || tile.FlakeLanes==null) return false;
+        point=tile.FlakeLanes[rng.Next(tile.FlakeLanes.Length)];
+        float distance=Mathf.Max(Mathf.Abs(point.x-head.x),Mathf.Abs(point.z-head.z));
+        return distance>width*.5f && distance<=width*1.5f;
+    }
+    internal void Hide() { horizon?.Hide(); if(root.activeSelf) root.SetActive(false); }
     internal void Destroy()
     {
         Hide();
+        horizon?.Destroy();
         foreach(var tile in cache.Values) tile.Release();
         Object.Destroy(root); Object.Destroy(material);
     }

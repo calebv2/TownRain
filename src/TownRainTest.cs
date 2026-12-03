@@ -22,10 +22,10 @@ using WeatherParticle = UnityEngine.ParticleSystem.EmitParams;
 using Object = UnityEngine.Object;
 
 #if QUEST
-[assembly: MelonInfo(typeof(TownRainTest), "TownRain Quest", "1.8.1", "Town Rain Test")]
+[assembly: MelonInfo(typeof(TownRainTest), "TownRain Quest", "1.9.0", "Town Rain Test")]
 [assembly: MelonGame("Alta", "Att_Quest")]
 #else
-[assembly: MelonInfo(typeof(TownRainTest), "TownRain", "1.8.1", "TownRain")]
+[assembly: MelonInfo(typeof(TownRainTest), "TownRain", "1.9.0", "TownRain")]
 [assembly: MelonGame("Alta", "A Township Tale")]
 #endif
 
@@ -110,7 +110,7 @@ public sealed partial class TownRainTest : MelonMod
         {
             StormHost.Initialize();
             HarmonyInstance.PatchAll(typeof(TownRainTest).Assembly);
-            LoggerInstance.Msg("TownRain 1.8.1 initialized as a dedicated weather server.");
+            LoggerInstance.Msg("TownRain 1.9.0 initialized as a dedicated weather server.");
             return;
         }
 #endif
@@ -141,9 +141,9 @@ public sealed partial class TownRainTest : MelonMod
         Camera.onPreCull += PrepareSky;
         #endif
 #if QUEST
-        LoggerInstance.Msg("TownRain Quest 1.8.1 initialized. Waiting for server weather.");
+        LoggerInstance.Msg("TownRain Quest 1.9.0 initialized. Waiting for server weather.");
 #else
-        LoggerInstance.Msg("TownRain 1.8.1 initialized as a weather client. Waiting for server weather.");
+        LoggerInstance.Msg("TownRain 1.9.0 initialized as a weather client. Waiting for server weather.");
 #endif
     }
 
@@ -292,7 +292,11 @@ public sealed partial class TownRainTest : MelonMod
             // Bottom tip stops above the collider. Never scatter away from the checked path.
             int lane = random.Next(emissionField.Count);
             Vector3 surface = emissionField.Lanes[lane];
-            Vector3 wind = gust > 0.05f && Unit() < gust ? SafeWind(emissionField, lane) : Vector3.zero;
+            Vector3 farPoint=Vector3.zero;
+            bool farFlake=snow && snowProjection!=null && i%8==7 &&
+                snowProjection.TryDistantFlake(weatherView.transform.position,Width,random,out farPoint);
+            if(farFlake) surface=farPoint;
+            Vector3 wind = !farFlake && gust > 0.05f && Unit() < gust ? SafeWind(emissionField, lane) : Vector3.zero;
             p.velocity = Vector3.down * speed + wind;
             p.position = surface + Vector3.up * (Height + 0.15f) - wind * p.startLifetime;
             if (weatherRegions.Crosses(p.position, surface)) continue;

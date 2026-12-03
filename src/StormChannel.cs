@@ -180,6 +180,7 @@ internal sealed class StormChannel : MonoBehaviour
 
     internal static void ResetHost()
     {
+        SnowEncounters.Reset();
         listeners.Clear(); hostGeneration=schedule.Next(1, 65000); hostWeather=Clear; hostInitialCold=0;
         scheduled=false; hasOrigin=false; buildup=steady=clearing=0;
     }
@@ -199,6 +200,7 @@ internal sealed class StormChannel : MonoBehaviour
             scheduled = true;
             nextChange = now + FirstStormWait.Pick(schedule);
         }
+        SnowEncounters.Tick(hostWeather == Snow && now >= started+buildup && now < nextChange-clearing, hostGeneration, now);
         if (now < nextChange) return;
 
         if (hostWeather == Clear)
