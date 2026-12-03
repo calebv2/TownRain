@@ -23,7 +23,7 @@ Install [TownRain.Quest.dll](https://github.com/calebv2/TownRain/releases/downlo
 
 The [1.9.0 preview](https://github.com/calebv2/TownRain/releases/tag/v1.9.0-preview.1) adds a distant snow layer and native winter items. Update the server for shared pickups and each client for the longer view. During active snowfall the server checks every 25–50 seconds for exposed, gently sloping ground near a connected TownRain player. It places up to three loose snowballs at a site, with up to nine unclaimed balls at once. Collecting balls frees slots for later spawns. After the first three items, each check has a 5% chance to try a snowman, with at most one per storm. Short storms can finish without one.
 
-Settled snow uses the custom stereo shader in `unity/Assets/ScreenSnow.shader`. Falling flakes use the stereo weather particle shader and the native snowfall mesh when available.
+The [1.9.1 snow lighting preview](https://github.com/calebv2/TownRain/releases/tag/v1.9.1-preview.1) gives settled snow and falling flakes a shared Lambert shader. Scene lighting supplies their brightness and color, and more of the underlying terrain shows through at night. Install this update on each client. Servers already running 1.9.0 can keep their current build.
 
 ## Frozen water preview
 

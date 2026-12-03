@@ -25,5 +25,4 @@ internal static class SnowLight
 
     internal static Color Clouds(float day) => Color.Lerp(new Color(.055f,.08f,.13f),Color.white,day);
     internal static Color Flakes(float day) => Color.Lerp(new Color(.16f,.21f,.29f),Color.white,day);
-    internal static Color Ground(float day) => Color.Lerp(new Color(.10f,.14f,.20f),new Color(.80f,.86f,.90f),day);
 }

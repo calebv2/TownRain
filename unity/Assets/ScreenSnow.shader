@@ -1,41 +1,28 @@
 Shader "TownRain/ScreenSnow"
 {
+    Properties
+    {
+        _Coverage ("Accumulation", Range(0,1)) = 1
+        _Opacity ("Coating opacity", Range(0,1)) = 1
+        _Flake ("Falling flake", Float) = 0
+    }
     SubShader
     {
-        Tags { "RenderType"="Transparent" }
-        Pass
+        Tags { "Queue"="Transparent" "RenderType"="Transparent" }
+        Cull Off
+        ZWrite Off
+        CGPROGRAM
+        #pragma target 3.5
+        #pragma surface surf Lambert alpha:fade fullforwardshadows exclude_path:deferred
+        #pragma multi_compile_instancing
+        struct Input
         {
-            Cull Back ZTest LEqual ZWrite Off
-            Blend SrcAlpha OneMinusSrcAlpha
-            CGPROGRAM
-            #pragma target 3.5
-            #pragma vertex vert
-            #pragma fragment frag
-            #pragma multi_compile_instancing
-            #pragma multi_compile __ STEREO_INSTANCING_ON STEREO_MULTIVIEW_ON UNITY_SINGLE_PASS_STEREO
-            #include "UnityCG.cginc"
-            float4 _SnowLight, _Tint, _SnowNearRect;
-            struct Input { float4 vertex:POSITION; float3 normal:NORMAL; fixed4 tint:COLOR; UNITY_VERTEX_INPUT_INSTANCE_ID };
-            struct Output
-            {
-                float4 pos:SV_POSITION;
-                float3 world:TEXCOORD0;
-                float3 normal:TEXCOORD1;
-                float edge:TEXCOORD2;
-                UNITY_VERTEX_OUTPUT_STEREO
-            };
-            Output vert(Input input)
-            {
-                UNITY_SETUP_INSTANCE_ID(input);
-                Output output;
-                UNITY_INITIALIZE_OUTPUT(Output,output);
-                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
-                output.edge=input.tint.a;
-                output.pos=UnityObjectToClipPos(input.vertex);
-                output.world=mul(unity_ObjectToWorld,input.vertex).xyz;
-                output.normal=UnityObjectToWorldNormal(input.normal);
-                return output;
-            }
+            float3 worldPos;
+            float3 worldNormal;
+            fixed4 color : COLOR;
+        };
+        float4 _SnowNearRect;
+        half _Coverage, _Opacity, _Flake;
             float grain(float2 p)
             {
                 float2 cell=floor(p), f=frac(p);
@@ -43,23 +30,26 @@ Shader "TownRain/ScreenSnow"
                 float4 h=frac(sin(dot(cell,float2(27.21,75.17))+float4(0,27.21,75.17,102.38))*4375.83);
                 return lerp(lerp(h.x,h.y,f.x),lerp(h.z,h.w,f.x),f.y);
             }
-            fixed4 frag(Output input):SV_Target
+        void surf(Input i, inout SurfaceOutput o)
+        {
+            if (_Flake > .5)
             {
-                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
-                float3 world=input.world;
-                if (all(world.xz>=_SnowNearRect.xy) && all(world.xz<_SnowNearRect.zw)) discard;
-                float3 normal=normalize(input.normal);
-                float drift=grain(world.xz*.31);
-                float detail=grain(world.xz*2.4);
-                float fill=smoothstep(.08+.27*drift,.62+.27*drift,_Tint.a);
-                float slope=smoothstep(.38,.88,normal.y+.08*(drift-.5));
-                float edge=smoothstep(.04,.86,input.edge+.15*(detail-.5));
-                float opacity=(.45+.21*drift+.07*detail)*fill*slope*edge;
-                clip(opacity-.003);
-                float light=.74+.24*saturate(dot(normal,normalize(_SnowLight.xyz)));
-                return fixed4(_Tint.rgb*light*(.91+.10*detail),opacity);
+                o.Albedo = i.color.rgb;
+                o.Alpha = i.color.a;
+                return;
             }
-            ENDCG
+            float3 world=i.worldPos;
+            if (all(world.xz>=_SnowNearRect.xy) && all(world.xz<_SnowNearRect.zw)) discard;
+            float drift=grain(world.xz*.31);
+            float detail=grain(world.xz*2.4);
+            float fill=smoothstep(.08+.27*drift,.62+.27*drift,_Coverage);
+            float slope=smoothstep(.38,.88,normalize(i.worldNormal).y+.08*(drift-.5));
+            float edge=smoothstep(.04,.86,i.color.a+.15*(detail-.5));
+            o.Alpha=(.45+.21*drift+.07*detail)*fill*slope*edge*_Opacity;
+            clip(o.Alpha-.003);
+            o.Albedo=half3(.86,.89,.93)*(.91+.10*detail);
         }
+        ENDCG
     }
+    Fallback Off
 }

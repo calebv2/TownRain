@@ -118,10 +118,8 @@ internal sealed class SnowProjection
         if(Coverage<=.001f) { Hide(); return; }
         if(!root.activeSelf) root.SetActive(true);
         var sun=daylight ? daylight : RenderSettings.sun;
-        var tint=SnowLight.Ground(SnowLight.Daylight(sun));
-        tint.a=Coverage;
-        material.SetVector("_SnowLight",sun ? -sun.transform.forward : new Vector3(-.34f,.82f,.45f));
-        material.SetColor("_Tint",tint);
+        material.SetFloat("_Coverage",Coverage);
+        material.SetFloat("_Opacity",Mathf.Lerp(.72f,1f,SnowLight.Daylight(sun)));
     }
 
     void Scan(Job job,float height)
@@ -190,7 +188,7 @@ internal sealed class SnowProjection
         tile.Object.transform.localPosition=origin;
         tile.Object.AddComponent<MeshFilter>().sharedMesh=tile.Mesh;
         var renderer=tile.Object.AddComponent<MeshRenderer>();
-        renderer.sharedMaterial=material; renderer.shadowCastingMode=ShadowCastingMode.Off; renderer.receiveShadows=false;
+        renderer.sharedMaterial=material; renderer.shadowCastingMode=ShadowCastingMode.Off; renderer.receiveShadows=true;
         return tile;
 
         void Add(int a,int b,int c)

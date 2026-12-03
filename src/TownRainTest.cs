@@ -22,10 +22,10 @@ using WeatherParticle = UnityEngine.ParticleSystem.EmitParams;
 using Object = UnityEngine.Object;
 
 #if QUEST
-[assembly: MelonInfo(typeof(TownRainTest), "TownRain Quest", "1.9.0", "Town Rain Test")]
+[assembly: MelonInfo(typeof(TownRainTest), "TownRain Quest", "1.9.1", "Town Rain Test")]
 [assembly: MelonGame("Alta", "Att_Quest")]
 #else
-[assembly: MelonInfo(typeof(TownRainTest), "TownRain", "1.9.0", "TownRain")]
+[assembly: MelonInfo(typeof(TownRainTest), "TownRain", "1.9.1", "TownRain")]
 [assembly: MelonGame("Alta", "A Township Tale")]
 #endif
 
@@ -95,7 +95,7 @@ public sealed partial class TownRainTest : MelonMod
     const int CoverageBins = 96;
     readonly float[] skyArea = new float[CoverageBins + 1];
     float stormStart, nextLightLookup, stormStrength;
-    Material cloudMaterial, waterMaterial;
+    Material cloudMaterial, waterMaterial, flakeMaterial;
     Texture2D waterTexture;
 
 #if !QUEST
@@ -110,7 +110,7 @@ public sealed partial class TownRainTest : MelonMod
         {
             StormHost.Initialize();
             HarmonyInstance.PatchAll(typeof(TownRainTest).Assembly);
-            LoggerInstance.Msg("TownRain 1.9.0 initialized as a dedicated weather server.");
+            LoggerInstance.Msg("TownRain 1.9.1 initialized as a dedicated weather server.");
             return;
         }
 #endif
@@ -141,9 +141,9 @@ public sealed partial class TownRainTest : MelonMod
         Camera.onPreCull += PrepareSky;
         #endif
 #if QUEST
-        LoggerInstance.Msg("TownRain Quest 1.9.0 initialized. Waiting for server weather.");
+        LoggerInstance.Msg("TownRain Quest 1.9.1 initialized. Waiting for server weather.");
 #else
-        LoggerInstance.Msg("TownRain 1.9.0 initialized as a weather client. Waiting for server weather.");
+        LoggerInstance.Msg("TownRain 1.9.1 initialized as a weather client. Waiting for server weather.");
 #endif
     }
 
@@ -382,6 +382,14 @@ public sealed partial class TownRainTest : MelonMod
         drops = MakeParticles(snow ? "Snowflakes" : "Faceted rain", snow ? (nativeSnowflakes ? nativeSnowflakes : SnowflakeMesh()) : DropMesh(), snow ? 8700 : 12300);
         if (snow)
         {
+            if (snowScreenShader && snowScreenShader.isSupported)
+            {
+                flakeMaterial = new Material(snowScreenShader);
+                flakeMaterial.SetFloat("_Flake",1f);
+                var renderer = drops.GetComponent<ParticleSystemRenderer>();
+                renderer.sharedMaterial = flakeMaterial;
+                renderer.receiveShadows = true;
+            }
             LoggerInstance.Msg("Sampling exposed surfaces for snow.");
             return;
         }
@@ -489,7 +497,7 @@ public sealed partial class TownRainTest : MelonMod
         {
             day = SnowLight.Daylight(daylight);
             cloudMaterial.SetColor("_Tint", SnowLight.Clouds(day));
-            material.SetColor("_Tint", SnowLight.Flakes(day));
+            if (!flakeMaterial) material.SetColor("_Tint", SnowLight.Flakes(day));
         }
         HouseSkyWeather.SetWeather(coverage, snow, day);
         float target = Mathf.Lerp(snow ? 0.015f : 0.12f, maxOpacity, day) * coverage * (snow ? 0.55f : 1f);
@@ -852,6 +860,8 @@ public sealed partial class TownRainTest : MelonMod
         stormShell = null; stormMaterial = null; daylight = null;
         if (material) Object.Destroy(material);
         if (cloudMaterial) Object.Destroy(cloudMaterial);
+        if (flakeMaterial) Object.Destroy(flakeMaterial);
+        flakeMaterial = null;
         if (waterMaterial) Object.Destroy(waterMaterial);
         if (waterTexture) Object.Destroy(waterTexture);
         clouds = null; weatherView = null;
