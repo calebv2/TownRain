@@ -16,7 +16,9 @@ public sealed partial class TownRainTest
     MeshRenderer curtain;
     Material curtainMaterial;
     // Two camera-centred cylinders of streaked rain haze carry the storm from the dense field to the horizon.
-    const float HazeNear = 95f, HazeFar = 320f;
+    // Snow thins visibility much sooner than rain, so its rings start just past the falling flakes.
+    const float HazeNear = 95f, HazeFar = 320f, SnowHazeNear = 38f, SnowHazeFar = 150f;
+    float hazeFar = HazeFar;
     Transform hazeRings;
     MeshRenderer hazeRenderer;
     Material hazeMaterial;
@@ -139,11 +141,30 @@ public sealed partial class TownRainTest
         CreateHaze();
     }
 
-    void CreateHaze()
+    void CreateHaze(bool snowy = false)
     {
         hazeTexture = new Texture2D(64, 64, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Repeat };
-        var streaks = new Color[64 * 64];
-        var shape = new System.Random(4417);
+        var pattern = new Color[64 * 64];
+        var shape = new System.Random(snowy ? 5821 : 4417);
+        if (snowy)
+        {
+            // Soft, uneven flurries: a gentle base veil with scattered brighter clumps.
+            for (int i = 0; i < pattern.Length; i++) pattern[i] = new Color(1, 1, 1, 0.62f);
+            for (int dot = 0; dot < 90; dot++)
+            {
+                int cx = shape.Next(64), cy = shape.Next(64);
+                float radius = 1.2f + 2.4f * (float)shape.NextDouble(), strength = 0.25f + 0.35f * (float)shape.NextDouble();
+                for (int y = -4; y <= 4; y++)
+                for (int x = -4; x <= 4; x++)
+                {
+                    float fall = 1f - Mathf.Sqrt(x * x + y * y) / radius;
+                    if (fall <= 0) continue;
+                    int index = ((cy + y) & 63) * 64 + ((cx + x) & 63);
+                    pattern[index].a = Mathf.Min(1f, pattern[index].a + strength * fall * fall);
+                }
+            }
+        }
+        else
         for (int x = 0; x < 64; x++)
         {
             float column = 0.35f + 0.65f * (float)shape.NextDouble();
@@ -152,28 +173,31 @@ public sealed partial class TownRainTest
             {
                 float along = Mathf.Repeat(y + phase, 64f) / length;
                 float streak = along < 1f ? Mathf.Sin(along * Mathf.PI) : 0f;
-                streaks[y * 64 + x] = new Color(1, 1, 1, 0.55f + 0.45f * column * streak);
+                pattern[y * 64 + x] = new Color(1, 1, 1, 0.55f + 0.45f * column * streak);
             }
         }
-        hazeTexture.SetPixels(streaks); hazeTexture.Apply(false, true);
+        hazeTexture.SetPixels(pattern); hazeTexture.Apply(false, true);
+        float near = snowy ? SnowHazeNear : HazeNear;
+        hazeFar = snowy ? SnowHazeFar : HazeFar;
         var verts = new List<Vector3>();
         var tint = new List<Color>();
         var uv = new List<Vector2>();
         var indices = new List<int>();
         float[] heights = { -45f, -6f, 70f, 170f };
         const int segments = 64;
-        foreach (float radius in new[] { HazeNear, HazeFar })
+        var colour = snowy ? new Color(0.80f, 0.83f, 0.88f) : new Color(0.42f, 0.48f, 0.55f);
+        foreach (float radius in new[] { near, hazeFar })
         {
-            float opacity = radius == HazeNear ? 0.14f : 0.26f;
+            float opacity = radius == near ? (snowy ? 0.20f : 0.14f) : (snowy ? 0.42f : 0.26f);
             float[] alpha = { 0f, opacity, opacity * 0.75f, 0f };
-            float tiles = Mathf.Round(radius * 2f * Mathf.PI / 26f), stretch = radius == HazeNear ? 38f : 75f;
+            float tiles = Mathf.Round(radius * 2f * Mathf.PI / (snowy ? 18f : 26f)), stretch = radius == near ? 38f : 75f;
             int first = verts.Count;
             for (int row = 0; row < heights.Length; row++)
             for (int col = 0; col <= segments; col++)
             {
                 float angle = col * 2f * Mathf.PI / segments;
                 verts.Add(new Vector3(Mathf.Cos(angle) * radius, heights[row], Mathf.Sin(angle) * radius));
-                tint.Add(new Color(0.42f, 0.48f, 0.55f, alpha[row]));
+                tint.Add(new Color(colour.r, colour.g, colour.b, alpha[row]));
                 uv.Add(new Vector2(col * tiles / segments, heights[row] / stretch));
                 if (row == 0 || col == 0) continue;
                 int i = first + row * (segments + 1) + col;
@@ -182,8 +206,8 @@ public sealed partial class TownRainTest
         }
         var mesh = MeshData(verts.ToArray(), tint.ToArray(), indices.ToArray());
         mesh.uv = uv.ToArray();
-        mesh.bounds = new Bounds(Vector3.zero, Vector3.one * (HazeFar * 2f + 400f));
-        var go = new GameObject("Rain haze to the horizon");
+        mesh.bounds = new Bounds(Vector3.zero, Vector3.one * (hazeFar * 2f + 400f));
+        var go = new GameObject(snowy ? "Snow haze to the horizon" : "Rain haze to the horizon");
         go.layer = root.layer;
         hazeRings = go.transform;
         hazeRings.SetParent(root.transform, false);
@@ -193,7 +217,7 @@ public sealed partial class TownRainTest
         renderer.receiveShadows = false;
         renderer.allowOcclusionWhenDynamic = false;
         hazeMaterial = new Material(material) { renderQueue = 2992, mainTexture = hazeTexture };
-        hazeMaterial.SetVector("_Scroll", new Vector4(0f, Speed / 38f, 0f, 0f));
+        hazeMaterial.SetVector("_Scroll", snowy ? new Vector4(0.004f, 0.035f, 0f, 0f) : new Vector4(0f, Speed / 38f, 0f, 0f));
         hazeMaterial.SetColor("_Tint", Color.clear);
         renderer.sharedMaterial = hazeMaterial;
         renderer.enabled = false;
@@ -202,8 +226,19 @@ public sealed partial class TownRainTest
 
     void UpdateRainCurtain(float age, float intensity)
     {
-        if (!curtain) return;
         float ahead = age - cloudBuildSeconds;
+        if (curtain) UpdateCurtainBand(age, ahead, intensity);
+        if (hazeMaterial)
+        {
+            float haze = Mathf.SmoothStep(0, 1, (ahead + 4f) / 14f) * recession * Mathf.Lerp(0.55f, 1f, Mathf.Clamp01(intensity));
+            float light = hazeLight * (1f + 0.8f * (sound?.Flash ?? 0f));
+            hazeMaterial.SetColor("_Tint", new Color(light, light, light, haze));
+            hazeRenderer.enabled = haze > 0.005f;
+        }
+    }
+
+    void UpdateCurtainBand(float age, float ahead, float intensity)
+    {
         float opacity = Mathf.SmoothStep(0, 1, (age / cloudBuildSeconds - 0.52f) * 3f) * recession;
         // The band crosses the valley once, then disperses after the opening downpour.
         opacity *= 1f - Mathf.SmoothStep(0f, 1f, (ahead - 38f) / 36f);
@@ -214,13 +249,17 @@ public sealed partial class TownRainTest
         opacity *= Mathf.SmoothStep(0, 1, Mathf.InverseLerp(45f, 100f, distance));
         curtainMaterial.SetColor("_Tint", new Color(1,1,1, opacity * Mathf.Clamp01(intensity)));
         curtain.enabled = opacity > 0.005f;
-        if (hazeMaterial)
-        {
-            float haze = Mathf.SmoothStep(0, 1, (ahead + 4f) / 14f) * recession * Mathf.Lerp(0.55f, 1f, Mathf.Clamp01(intensity));
-            float light = hazeLight * (1f + 0.8f * (sound?.Flash ?? 0f));
-            hazeMaterial.SetColor("_Tint", new Color(light, light, light, haze));
-            hazeRenderer.enabled = haze > 0.005f;
-        }
+    }
+
+    void UpdateGpuSnow(float age, float precipitationAge, float intensity)
+    {
+        float timeLeft = shared.Duration - age;
+        // Flakes thin out over the clearing period and ease in once the clouds have gathered.
+        float ending = Mathf.Clamp01((timeLeft - 4f) / Mathf.Max(1f, shared.clearingSeconds - 4f));
+        float opening = Mathf.SmoothStep(0f, 1f, precipitationAge / 10f);
+        float gust = stormPattern.GustAt(precipitationAge) * recession;
+        Vector3 wind = WindDirection() * (0.3f + 1.2f * gust);
+        gpuSnow.Update(weatherView, intensity * ending * opening, wind, snowTint);
     }
 
     void SampleEave(SurfaceField target, RaycastHit rooftop)

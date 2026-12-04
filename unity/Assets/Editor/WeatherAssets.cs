@@ -21,7 +21,7 @@ public static class WeatherAssets
         var bundle = new AssetBundleBuild
         {
             assetBundleName = "stereo-weather",
-            assetNames = new[] { "Assets/StereoWeather.shader", "Assets/ScreenSnow.shader" }
+            assetNames = new[] { "Assets/StereoWeather.shader", "Assets/ScreenSnow.shader", "Assets/SnowFall.shader" }
         };
         var result = BuildPipeline.BuildAssetBundles(directory, new[] { bundle },
             BuildAssetBundleOptions.ChunkBasedCompression | BuildAssetBundleOptions.ForceRebuildAssetBundle, target);

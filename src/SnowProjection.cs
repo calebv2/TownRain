@@ -28,6 +28,11 @@ internal sealed class SnowProjection
     int cursor;
     readonly Vector3[] points = new Vector3[(Fine+1)*(Fine+1)];
     readonly Vector3[] normals = new Vector3[(Fine+1)*(Fine+1)];
+    // Reused between tile builds so walking around does not churn the garbage collector.
+    readonly List<int> indices = new List<int>(Fine*Fine*6);
+    readonly byte[] uses = new byte[(Fine+1)*(Fine+1)], possible = new byte[(Fine+1)*(Fine+1)];
+    // Finished tiles are only re-checked for new buildings or felled trees this often.
+    const float Stale = 480f;
     internal float Coverage;
 
     sealed class Tile
@@ -80,7 +85,7 @@ internal sealed class SnowProjection
                 if(Mathf.Max(Mathf.Abs(x),Mathf.Abs(z))!=ring) continue;
                 var key=new Vector2Int(at.x+x,at.y+z);
                 bool exists=cache.TryGetValue(key,out var tile);
-                bool retry=exists && Time.unscaledTime-tile.Built>(tile.Mesh ? 120f : 12f);
+                bool retry=exists && Time.unscaledTime-tile.Built>(tile.Mesh ? Stale : 12f);
                 if(!exists || (retry && (ring>1 || tile.Resolution==Coarse)) || (ring>2 && tile.Resolution>Coarse))
                     jobs.Enqueue(new Job { Key=key,Cells=Coarse });
             }
@@ -92,7 +97,7 @@ internal sealed class SnowProjection
                     if(Mathf.Max(Mathf.Abs(x),Mathf.Abs(z))!=reach) continue;
                     var key=new Vector2Int(at.x+x,at.y+z);
                     if(!cache.TryGetValue(key,out var tile) || tile.Resolution<Fine ||
-                        Time.unscaledTime-tile.Built>(tile.Mesh ? 120f : 12f))
+                        Time.unscaledTime-tile.Built>(tile.Mesh ? Stale : 12f))
                         jobs.Enqueue(new Job { Key=key,Cells=Fine });
                 }
             }
@@ -126,6 +131,8 @@ internal sealed class SnowProjection
     {
         int side=job.Cells+1, count=side*side;
         float spacing=(float)Width/job.Cells;
+        // Coarse and distant grids skip bumps between samples, so lift them further to keep them out of the ground.
+        float lift=.025f+spacing*.03f;
         int end=Mathf.Min(cursor+(distant ? Budget/4 : Budget-Budget/4),count);
         for(;cursor<end;cursor++)
         {
@@ -142,7 +149,7 @@ internal sealed class SnowProjection
             }
             if(!ok) continue;
             normals[cursor]=hit.normal;
-            points[cursor]=hit.point+Vector3.up*.025f;
+            points[cursor]=hit.point+Vector3.up*lift;
         }
         if(cursor<count) return;
         var tile=Build(job,side,spacing);
@@ -154,9 +161,10 @@ internal sealed class SnowProjection
     Tile Build(Job job,int side,float spacing)
     {
         var tile=new Tile { Resolution=job.Cells,Built=Time.unscaledTime };
-        var indices=new List<int>(job.Cells*job.Cells*6);
-        var uses=new byte[side*side];
-        var possible=new byte[uses.Length];
+        int total=side*side;
+        indices.Clear();
+        System.Array.Clear(uses,0,total);
+        System.Array.Clear(possible,0,total);
         for(int z=0;z<job.Cells;z++) for(int x=0;x<job.Cells;x++)
         {
             int a=z*side+x, b=a+1,c=a+side,d=c+1;
@@ -172,10 +180,10 @@ internal sealed class SnowProjection
             for(int j=0;j<tile.FlakeLanes.Length;j++)
                 tile.FlakeLanes[j]=points[indices[j*indices.Count/tile.FlakeLanes.Length]];
         }
-        var verts=new Vector3[uses.Length]; var norms=new Vector3[uses.Length];
-        var colors=new Color32[uses.Length];
+        var verts=new Vector3[total]; var norms=new Vector3[total];
+        var colors=new Color32[total];
         var origin=new Vector3(job.Key.x*Width,0,job.Key.y*Width);
-        for(int i=0;i<uses.Length;i++)
+        for(int i=0;i<total;i++)
         {
             verts[i]=points[i]-origin; norms[i]=normals[i];
             colors[i]=new Color32(255,255,255,(byte)(uses[i]<possible[i]?0:255));

@@ -13,12 +13,13 @@ Shader "TownRain/ScreenSnow"
         ZWrite Off
         CGPROGRAM
         #pragma target 3.5
-        #pragma surface surf Lambert alpha:fade fullforwardshadows exclude_path:deferred
+        #pragma surface surf Lambert alpha:fade exclude_path:deferred
         #pragma multi_compile_instancing
         struct Input
         {
             float3 worldPos;
             float3 worldNormal;
+            float3 viewDir;
             fixed4 color : COLOR;
         };
         float4 _SnowNearRect;
@@ -45,9 +46,19 @@ Shader "TownRain/ScreenSnow"
             float fill=smoothstep(.08+.27*drift,.62+.27*drift,_Coverage);
             float slope=smoothstep(.38,.88,normalize(i.worldNormal).y+.08*(drift-.5));
             float edge=smoothstep(.04,.86,i.color.a+.15*(detail-.5));
-            o.Alpha=(.45+.21*drift+.07*detail)*fill*slope*edge*_Opacity;
+            // Thin snow stays patchy and lets the ground show; a settled layer on open, level ground
+            // becomes a solid white blanket instead of a translucent film.
+            float depth=fill*slope;
+            float cover=lerp(.42+.16*drift,.97,smoothstep(.45,1,depth));
+            o.Alpha=saturate(cover+.05*(detail-.5))*depth*edge*_Opacity;
             clip(o.Alpha-.003);
-            o.Albedo=half3(.86,.89,.93)*(.91+.10*detail);
+            // Thin cover and shaded hollows read slightly blue-grey; deep, sunlit snow is brighter.
+            half3 thin=half3(.78,.83,.90), deep=half3(.93,.95,.97);
+            o.Albedo=lerp(thin,deep,saturate(depth*.8+.25*detail))*(.95+.06*detail);
+            // Sparse glints that move with the viewpoint, only close up and in daylight to avoid shimmer.
+            float close=1-smoothstep(3,11,length(_WorldSpaceCameraPos-world));
+            float glint=step(.93,grain(world.xz*23+normalize(i.viewDir).xz*2.7));
+            o.Emission=glint*close*depth*saturate((_Opacity-.72)/.28)*.28;
         }
         ENDCG
     }
