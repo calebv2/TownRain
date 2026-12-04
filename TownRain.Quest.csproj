@@ -14,6 +14,7 @@
     <EmbeddedResource Include="build/Quest/stereo-weather" LogicalName="TownRain.StereoShader" />
     <EmbeddedResource Include="build/audio/rain-bed.pcm" LogicalName="rain-bed" />
     <EmbeddedResource Include="build/audio/roof-bed.pcm" LogicalName="roof-bed" />
+    <EmbeddedResource Include="build/audio/roof-rain.pcm" LogicalName="roof-rain" />
     <EmbeddedResource Include="build/audio/thunder.pcm" LogicalName="thunder" />
   </ItemGroup>
   <Target Name="CheckReferences" BeforeTargets="ResolveReferences">
