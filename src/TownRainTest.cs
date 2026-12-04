@@ -22,10 +22,10 @@ using WeatherParticle = UnityEngine.ParticleSystem.EmitParams;
 using Object = UnityEngine.Object;
 
 #if QUEST
-[assembly: MelonInfo(typeof(TownRainTest), "TownRain Quest", "1.9.1", "Town Rain Test")]
+[assembly: MelonInfo(typeof(TownRainTest), "TownRain Quest", "1.10.0", "Town Rain Test")]
 [assembly: MelonGame("Alta", "Att_Quest")]
 #else
-[assembly: MelonInfo(typeof(TownRainTest), "TownRain", "1.9.1", "TownRain")]
+[assembly: MelonInfo(typeof(TownRainTest), "TownRain", "1.10.0", "TownRain")]
 [assembly: MelonGame("Alta", "A Township Tale")]
 #endif
 
@@ -36,7 +36,12 @@ public sealed partial class TownRainTest : MelonMod
 #else
     const int Side = 128;
 #endif
-    const float Width = 164f, Height = 18f, Speed = 17f, SnowSpeed = 2.4f, Rate = 10200f;
+    // The sampled field is a disk of radius Width/2 around where it was sampled. Drops fade out between
+    // FadeStart and FadeEnd from the viewer, so there is no visible edge; the haze rings take over beyond.
+    const float Width = 200f, Height = 18f, Speed = 17f, SnowSpeed = 2.4f, Rate = 10200f;
+    const float FadeStart = 40f, FadeEnd = 88f, Resample = 24f;
+    // Rate was tuned for a 164 m square. Scale candidates so the density near the player is unchanged.
+    const float CandidateScale = Mathf.PI * (Width / 2) * (Width / 2) / (164f * 164f);
     readonly System.Random random = new System.Random();
     readonly List<Mesh> meshes = new List<Mesh>();
     sealed class SurfaceField
@@ -110,7 +115,7 @@ public sealed partial class TownRainTest : MelonMod
         {
             StormHost.Initialize();
             HarmonyInstance.PatchAll(typeof(TownRainTest).Assembly);
-            LoggerInstance.Msg("TownRain 1.9.1 initialized as a dedicated weather server.");
+            LoggerInstance.Msg("TownRain 1.10.0 initialized as a dedicated weather server.");
             return;
         }
 #endif
@@ -141,9 +146,9 @@ public sealed partial class TownRainTest : MelonMod
         Camera.onPreCull += PrepareSky;
         #endif
 #if QUEST
-        LoggerInstance.Msg("TownRain Quest 1.9.1 initialized. Waiting for server weather.");
+        LoggerInstance.Msg("TownRain Quest 1.10.0 initialized. Waiting for server weather.");
 #else
-        LoggerInstance.Msg("TownRain 1.9.1 initialized as a weather client. Waiting for server weather.");
+        LoggerInstance.Msg("TownRain 1.10.0 initialized as a weather client. Waiting for server weather.");
 #endif
     }
 
@@ -225,6 +230,7 @@ public sealed partial class TownRainTest : MelonMod
             stormPattern = new StormPattern(pattern, snow,
                 channel.Duration - cloudBuildSeconds, channel.steadySeconds);
             if (!snow && sound != null && !sound.Active) sound.Begin(Time.unscaledTime-channel.startTime,cloudBuildSeconds,stormPattern);
+            sound?.SetGeneration(pattern);
             LoggerInstance.Msg("Shared storm "+pattern+" joined at "+(Time.unscaledTime-channel.startTime).ToString("F1")+" seconds.");
         }
         stormStart = channel.startTime;
@@ -252,8 +258,8 @@ public sealed partial class TownRainTest : MelonMod
         recession = Mathf.Clamp01((shared.Duration-age)/shared.clearingSeconds);
         float precipitationAge = age - cloudBuildSeconds;
         stormPattern.Evaluate(precipitationAge, out float intensity, out _);
-        if (!snow && sound != null) sound.Tick(weatherView,cloudMaterial,root.layer,age,cloudBuildSeconds,recession,stormPattern,
-            strikeAnchor,pattern,flash.Value,rainVolume.Value * Mathf.Lerp(0.55f, 1f, intensity));
+        if (!snow && sound != null) sound.Tick(weatherView,cloudMaterial,weatherShader,root.layer,age,cloudBuildSeconds,recession,stormPattern,
+            shared,strikeAnchor,pattern,flash.Value,rainVolume.Value * Mathf.Lerp(0.55f, 1f, intensity));
         if (stormMaterial) UpdateStormLighting();
         UpdateRainCurtain(age, intensity);
         RefreshSurfaces();
@@ -261,7 +267,7 @@ public sealed partial class TownRainTest : MelonMod
         if (waterMaterial) waterMaterial.SetFloat("_Ice", Mathf.Clamp01(cold / 110f));
         SurfaceField emissionField = field;
         if (pendingField != null && pendingField.Count > 0 &&
-            HorizontalDistanceSquared(weatherView.transform.position, field.Center) > 62f * 62f)
+            HorizontalDistanceSquared(weatherView.transform.position, field.Center) > 45f * 45f)
             emissionField = pendingField;
         if (emissionField.Count == 0) return;
         if (!snow && !rainStarted)
@@ -274,7 +280,8 @@ public sealed partial class TownRainTest : MelonMod
         if (snow && age < cloudBuildSeconds) return;
         float dt = Mathf.Min(Time.deltaTime, 0.05f);
         float speed = snow ? SnowSpeed : Speed;
-        float rate = (snow ? 1050f : Rate) * intensity;
+        float rate = (snow ? 1050f : Rate) * intensity * CandidateScale;
+        Vector3 viewer = weatherView.transform.position;
 #if QUEST
         rate *= 0.55f;
 #endif
@@ -296,6 +303,12 @@ public sealed partial class TownRainTest : MelonMod
             bool farFlake=snow && snowProjection!=null && i%8==7 &&
                 snowProjection.TryDistantFlake(weatherView.transform.position,Width,random,out farPoint);
             if(farFlake) surface=farPoint;
+            else
+            {
+                // Soft round edge around the viewer instead of the hard square border of the sampled grid.
+                float reach = Mathf.Sqrt(HorizontalDistanceSquared(surface, viewer));
+                if (reach > FadeStart && Unit() > 1f - Mathf.SmoothStep(0f, 1f, (reach - FadeStart) / (FadeEnd - FadeStart))) continue;
+            }
             Vector3 wind = !farFlake && gust > 0.05f && Unit() < gust ? SafeWind(emissionField, lane) : Vector3.zero;
             p.velocity = Vector3.down * speed + wind;
             p.position = surface + Vector3.up * (Height + 0.15f) - wind * p.startLifetime;
@@ -431,6 +444,12 @@ public sealed partial class TownRainTest : MelonMod
         clouds.rotation = Quaternion.Euler(0, Time.time * 0.18f, 0);
         clouds.localScale = Vector3.one * Mathf.Clamp(camera.farClipPlane * 0.4f, 1f, 100f);
         clouds.gameObject.layer = VisibleLayer(camera);
+        if (hazeRings)
+        {
+            hazeRings.position = camera.transform.position;
+            hazeRings.localScale = Vector3.one * Mathf.Min(1f, camera.farClipPlane * 0.9f / HazeFar);
+            hazeRings.gameObject.layer = clouds.gameObject.layer;
+        }
         if (stormShell)
         {
             stormShell.position = clouds.position;
@@ -476,7 +495,7 @@ public sealed partial class TownRainTest : MelonMod
             if (!daylight)
             {
                 foreach (var light in Object.FindObjectsOfType<Light>())
-                    if (light.type == LightType.Directional && light.isActiveAndEnabled &&
+                    if (light.type == LightType.Directional && light.isActiveAndEnabled && light != sound?.FlashLight &&
                         (!daylight || light.intensity > daylight.intensity)) daylight = light;
             }
         }
@@ -500,6 +519,7 @@ public sealed partial class TownRainTest : MelonMod
             if (!flakeMaterial) material.SetColor("_Tint", SnowLight.Flakes(day));
         }
         HouseSkyWeather.SetWeather(coverage, snow, day);
+        hazeLight = Mathf.Lerp(0.14f, 1f, day);
         float target = Mathf.Lerp(snow ? 0.015f : 0.12f, maxOpacity, day) * coverage * (snow ? 0.55f : 1f);
         stormStrength = Mathf.MoveTowards(stormStrength, target, Time.unscaledDeltaTime * 0.6f);
         stormMaterial.SetColor("_Tint", new Color(0.008f, 0.014f, 0.025f, stormStrength * (1 - 0.52f * (sound?.Flash ?? 0))));
@@ -549,7 +569,7 @@ public sealed partial class TownRainTest : MelonMod
     {
         Vector3 head = weatherView.transform.position;
         if (!ready) Sample();
-        if (ready && pendingField == null && HorizontalDistanceSquared(head, field.Center) > 34f * 34f)
+        if (ready && pendingField == null && HorizontalDistanceSquared(head, field.Center) > Resample * Resample)
         {
             pendingField = new SurfaceField(head);
 
@@ -600,6 +620,9 @@ public sealed partial class TownRainTest : MelonMod
         {
             int cell = (target.Cursor * 7919) % target.Lanes.Length;
             int cellX = originX + cell % Side, cellZ = originZ + cell / Side;
+            // Only cells inside the inscribed circle: a round field, and about 21% fewer raycasts.
+            float fromX = cell % Side - (Side - 1) * 0.5f, fromZ = cell / Side - (Side - 1) * 0.5f;
+            if (fromX * fromX + fromZ * fromZ > Side * Side * 0.25f) continue;
             uint hash = CellHash(cellX, cellZ, 37);
             float x = (cellX + (hash & 1023) / 1024f) * spacing;
             float z = (cellZ + ((hash >> 10) & 1023) / 1024f) * spacing;

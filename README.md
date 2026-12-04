@@ -60,6 +60,18 @@ After the first server launch, edit `[TownRainSchedule]` in the server's `UserDa
 | `Clearing` | 15–45 sec | Time for precipitation to taper at the end of a storm. |
 | `SnowChancePercent` | 55 | Percent chance that an automatic storm is snow. The remaining chance is rain. |
 
+### Lightning
+
+During rain the server picks when and where lightning strikes, anywhere from about 140 m to 1.3 km from a player, and sends each strike to every TownRain client a moment ahead so all players see the same bolt. Heavier rain brings more frequent strikes. Rarely, a bolt targets a player who is outdoors with nothing overhead. That player hears a static crackle about a second before it hits and can dodge by moving a few metres or taking cover. A direct hit never kills. Adjust this under `[TownRainLightning]` in the server's `UserData/MelonPreferences.cfg`:
+
+| Key | Default | What it controls |
+| --- | --- | --- |
+| `LightningStrikesPlayers` | `true` | Whether lightning can hit players at all. |
+| `PlayerStrikeChance` | `0.0067` | Chance (0–1) that a strike targets an exposed player, about 1 in 150. |
+| `PlayerStrikeDamage` | `35` | Damage of a direct hit, in percent of the player's maximum health. |
+
+Servers running an older TownRain still show lightning on updated clients, but without targeted strikes.
+
 Clients can adjust `RainAmbienceVolume` (default `0.16`, range `0` to `1`) and `CloudFlashStrength` (default `0.45`) under `[TownRain]` in their own `UserData/MelonPreferences.cfg`. Restart the client to apply changes.
 
 ## Build from source
