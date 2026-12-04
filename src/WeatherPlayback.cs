@@ -7,10 +7,11 @@ internal sealed class WeatherPlayback : IDisposable
 {
     const int SamplesPerBuffer = 1024;
     const int SampleRate = 22050;
+    const float RoofRainGain = .8f; // recorded tile-roof rain under the synthesized roof patter
 #if !QUEST
     const uint Done = 1;
 #endif
-    readonly short[] rain = Load("rain-bed"), roof = Load("roof-bed"), thunder = Load("thunder");
+    readonly short[] rain = Load("rain-bed"), roof = Load("roof-bed"), roofRain = Load("roof-rain"), thunder = Load("thunder");
     readonly Thread worker;
     volatile bool stop;
     internal volatile float Outside, Shelter;
@@ -56,13 +57,13 @@ internal sealed class WeatherPlayback : IDisposable
             CheckAndroid(AAudioStreamBuilder_openStream(builder, out stream), "open");
             CheckAndroid(AAudioStream_requestStart(stream), "start");
             var mixed = new short[SamplesPerBuffer];
-            int r = 0, s = 0, t = thunder.Length;
+            int r = 0, s = 0, u = 0, t = thunder.Length;
             var pinned = GCHandle.Alloc(mixed, GCHandleType.Pinned);
             try
             {
                 while (!stop)
                 {
-                    Mix(mixed, ref r, ref s, ref t);
+                    Mix(mixed, ref r, ref s, ref u, ref t);
                     int offset = 0;
                     while (!stop && offset < mixed.Length)
                     {
@@ -125,14 +126,14 @@ internal sealed class WeatherPlayback : IDisposable
                 prepared[i] = true;
             }
             var mixed = new short[SamplesPerBuffer];
-            int r = 0, s = 0, t = thunder.Length;
+            int r = 0, s = 0, u = 0, t = thunder.Length;
             int slot = 0;
             int queued = 0;
             while (!stop)
             {
                 var header = (Header)Marshal.PtrToStructure(slots[slot], typeof(Header));
                 if (queued >= slots.Length && (header.Flags & Done) == 0) { Thread.Sleep(5); continue; }
-                Mix(mixed, ref r, ref s, ref t);
+                Mix(mixed, ref r, ref s, ref u, ref t);
                 Marshal.Copy(mixed, 0, data[slot], mixed.Length);
                 Check(waveOutWrite(handle, slots[slot], (uint)headerSize), "play");
                 if (queued < slots.Length) queued++;
@@ -189,17 +190,18 @@ internal sealed class WeatherPlayback : IDisposable
 
     public void Dispose() { stop = true; }
 
-    void Mix(short[] mixed, ref int r, ref int s, ref int t)
+    void Mix(short[] mixed, ref int r, ref int s, ref int u, ref int t)
     {
         if (Interlocked.Exchange(ref newThunder, 0) != 0) t = 0;
-        float outside = Outside, shelter = Shelter, volume = rumbleVolume;
+        float outside = Outside, shelter = Shelter, roofRainVolume = shelter * RoofRainGain, volume = rumbleVolume;
         for (int i = 0; i < mixed.Length; i++)
         {
-            float value = rain[r++] * outside + roof[s++] * shelter;
+            float value = rain[r++] * outside + roof[s++] * shelter + roofRain[u++] * roofRainVolume;
             if (t < thunder.Length) value += thunder[t++] * volume;
             mixed[i] = (short)Math.Max(short.MinValue, Math.Min(short.MaxValue, value));
             if (r == rain.Length) r = 0;
             if (s == roof.Length) s = 0;
+            if (u == roofRain.Length) u = 0;
         }
     }
 }

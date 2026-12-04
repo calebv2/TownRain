@@ -36,7 +36,7 @@ try {
     New-Item -ItemType Directory -Path 'build' -Force | Out-Null
     $argsList = @('/nologo','/target:library','/nostdlib+','/langversion:8','/optimize+','/warnaserror+')
     $argsList += @('/out:build/TownRain.dll','/resource:build/Windows/stereo-weather,TownRain.StereoShader')
-    foreach ($effect in @('rain-bed','roof-bed','thunder')) {
+    foreach ($effect in @('rain-bed','roof-bed','roof-rain','thunder')) {
         $argsList += "/resource:build/audio/$effect.pcm,$effect"
     }
     $argsList += Get-ChildItem 'src' -Filter '*.cs' | ForEach-Object { 'src/' + $_.Name }
