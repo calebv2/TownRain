@@ -16,6 +16,8 @@
     <EmbeddedResource Include="build/audio/roof-bed.pcm" LogicalName="roof-bed" />
     <EmbeddedResource Include="build/audio/roof-rain.pcm" LogicalName="roof-rain" />
     <EmbeddedResource Include="build/audio/thunder.pcm" LogicalName="thunder" />
+    <EmbeddedResource Include="build/audio/crackle.pcm" LogicalName="crackle" />
+    <EmbeddedResource Include="build/audio/crack.pcm" LogicalName="crack" />
   </ItemGroup>
   <Target Name="CheckReferences" BeforeTargets="ResolveReferences">
     <Error Condition="'$(QuestReferences)' == '' or !Exists('$(QuestReferences)/MelonLoader.dll')" Text="Set QuestReferences to your Quest IL2CPP and loader references directory." />

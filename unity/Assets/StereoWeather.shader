@@ -1,11 +1,11 @@
 Shader "TownRain/StereoWeather"
 {
-    Properties { _MainTex ("Surface", 2D) = "white" {} _Pond ("Pond ice",Float)=0 _Ice ("Frozen fraction",Float)=0 _Water ("Puddle", Float) = 0 _Lightning ("Cloud lightning", Float) = 0 _LightningDir ("Strike direction", Vector) = (0,1,0,0) _CloudFront ("Cloud arrival", Float) = 0 _Sky ("Sky depth", Float) = 0 _Storm ("Storm overlay", Float) = 0 _Tint ("Tint", Color) = (1,1,1,1) }
+    Properties { _MainTex ("Surface", 2D) = "white" {} _Pond ("Pond ice",Float)=0 _Ice ("Frozen fraction",Float)=0 _Water ("Puddle", Float) = 0 _Lightning ("Cloud lightning", Float) = 0 _LightningDir ("Strike direction", Vector) = (0,1,0,0) _CloudFront ("Cloud arrival", Float) = 0 _Sky ("Sky depth", Float) = 0 _Storm ("Storm overlay", Float) = 0 _Tint ("Tint", Color) = (1,1,1,1) _Bolt ("Lightning glow", Float) = 0 _Scroll ("UV scroll per second", Vector) = (0,0,0,0) [Enum(UnityEngine.Rendering.BlendMode)] _SrcBlend ("Source blend", Float) = 5 [Enum(UnityEngine.Rendering.BlendMode)] _DstBlend ("Destination blend", Float) = 10 }
     SubShader
     {
         Tags { "Queue"="Transparent" "RenderType"="Transparent" "DisableBatching"="True" }
         Cull Off ZWrite Off ZTest LEqual
-        Blend SrcAlpha OneMinusSrcAlpha
+        Blend [_SrcBlend] [_DstBlend]
         Pass
         {
             CGPROGRAM
@@ -18,7 +18,8 @@ Shader "TownRain/StereoWeather"
             sampler2D _MainTex;
             float4 _PondBounds;
             float _Ice, _Pond;
-            float _Sky, _Storm, _Water, _CloudFront, _Lightning;
+            float _Sky, _Storm, _Water, _CloudFront, _Lightning, _Bolt;
+            float4 _Scroll;
             float4 _LightningDir;
             fixed4 _Tint;
             struct Input { float4 vertex:POSITION; fixed4 color:COLOR; float2 uv:TEXCOORD0; UNITY_VERTEX_INPUT_INSTANCE_ID };
@@ -68,7 +69,13 @@ Shader "TownRain/StereoWeather"
                     float crackTint = 1-smoothstep(.004,.008+fwidth(crack),crack);
                     return fixed4(lerp(float3(.36,.55,.65),float3(.70,.82,.85),crackTint),mask*.84);
                 }
-                fixed4 surface = i.color * tex2D(_MainTex,i.uv);
+                if (_Bolt > 0.5)
+                {
+                    // LineRenderer v runs across the strip: bright core, soft glowing edges.
+                    float across = saturate(1 - abs(i.uv.y * 2 - 1));
+                    return fixed4(i.color.rgb, i.color.a * across * across);
+                }
+                fixed4 surface = i.color * tex2D(_MainTex,i.uv + _Scroll.xy * _Time.y);
                 if (_Water > 0.5)
                 {
                     float3 look = normalize(_WorldSpaceCameraPos - i.world);

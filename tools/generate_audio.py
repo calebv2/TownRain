@@ -40,3 +40,21 @@ for onset,f,decay in [(0,56,1.1),(.27,84,1.8),(.85,50,1.1),(1.65,42,1.3),(2.5,60
     dt=np.maximum(t-onset,0); env=(1-np.exp(-dt*15))*np.exp(-dt*decay)
     thunder+=env*(smoothnoise(len(t),110)+.36*smoothnoise(len(t),38)+.21*np.sin(2*np.pi*f*dt))
 save('thunder',thunder*np.clip((6-t)*2,0,1))
+# Lightning effects use their own seed so the sounds above stay byte-identical.
+spark=np.random.default_rng(9137)
+# Hair-raising warning: static crackle that builds for about a second before a bolt hits the player.
+n=int(sr*1.25);t=np.arange(n)/sr
+crackle=.05*spark.normal(size=n)*np.clip(t/1.1,0,1)**2
+for i in range(520):
+    at=t[-1]*np.sqrt(spark.uniform())*1.05 # density rises towards the strike
+    m=min(int(at*sr),n-80);l=spark.integers(12,70)
+    crackle[m:m+l]+=spark.uniform(.25,1)*spark.choice([-1,1])*np.exp(-np.arange(l)/spark.uniform(3,14))*spark.normal(1,.35,size=l)
+crackle+=.09*np.sin(2*np.pi*118*t)*np.clip(t/1.15,0,1)**3*(1+.5*np.sign(np.sin(2*np.pi*59*t))) # electrical hum
+crackle-=np.convolve(crackle,np.ones(9)/9,'same') # keep it thin and high
+save('crackle',crackle*np.clip((n-np.arange(n))/(sr*.04),0,1))
+# Close strike: an instant whip-crack followed by a short tearing burst.
+n=int(sr*1.6);t=np.arange(n)/sr
+noise=spark.normal(size=n)
+crack=noise*np.exp(-t*38)+.55*(noise-np.roll(noise,1))*np.exp(-t*90)
+crack+=.6*np.convolve(spark.normal(size=n),np.ones(24)/24,'same')*np.exp(-t*5)*(1-np.exp(-t*60))
+save('crack',crack*np.clip((n-np.arange(n))/(sr*.1),0,1))

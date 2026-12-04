@@ -45,13 +45,22 @@ internal sealed class StormPattern
         }
 
         if (snow) return;
-        when = Range(lightning, 8, 22);
+        // Heavier rain brings more lightning: about one strike every 70 s in light rain,
+        // every 12 s in a downpour, with occasional quick follow-up strikes.
+        when = Range(lightning, 6, 18);
         while (when < steadyDuration - 3f)
         {
             strikes.Add(when);
-            when += lightning.NextDouble() < 0.26 ? Range(lightning, 11, 23) : Range(lightning, 32, 86);
+            Evaluate(when, out float heavy, out _);
+            float storm = Math.Max(0f, Math.Min(1f, (heavy - 0.24f) / 0.95f));
+            float meanGap = 70f + (12f - 70f) * storm * storm * (3f - 2f * storm);
+            float gap = -meanGap * (float)Math.Log(1.0 - lightning.NextDouble() * 0.98);
+            if (storm > 0.55f && lightning.NextDouble() < 0.22) gap = Range(lightning, 3, 9);
+            when += Math.Max(2.5f, gap);
         }
     }
+
+    internal int StrikeCount => strikes.Count;
 
     static float Range(Random random, float from, float to) =>
         from + (to-from) * (float)random.NextDouble();

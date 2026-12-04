@@ -11,25 +11,31 @@ internal sealed class WeatherPlayback : IDisposable
 #if !QUEST
     const uint Done = 1;
 #endif
-    readonly short[] rain = Load("rain-bed"), roof = Load("roof-bed"), roofRain = Load("roof-rain"), thunder = Load("thunder");
+    readonly short[] rain = Load("rain-bed"), roof = Load("roof-bed"), roofRain = Load("roof-rain");
+    internal const int Thunder = 0, Crackle = 1, Crack = 2;
+    // One-shot effects. The game thread sets a volume and a start flag; the audio thread owns the positions.
+    readonly short[][] effects = { Load("thunder"), Load("crackle"), Load("crack") };
+    readonly float[] effectVolume = new float[3];
+    readonly int[] effectStart = new int[3], effectAt = new int[3];
     readonly Thread worker;
     volatile bool stop;
     internal volatile float Outside, Shelter;
     internal volatile string Error;
     internal volatile bool OutputReady;
-    volatile float rumbleVolume;
-    int newThunder;
 
     internal WeatherPlayback()
     {
+        for (int i = 0; i < effects.Length; i++) effectAt[i] = effects[i].Length;
         worker = new Thread(Run) { IsBackground = true, Name = "Town Rain audio" };
         worker.Start();
     }
 
-    internal void PlayThunder(float volume)
+    internal void PlayThunder(float volume) => Play(Thunder, volume);
+
+    internal void Play(int effect, float volume)
     {
-        rumbleVolume = volume;
-        Interlocked.Exchange(ref newThunder, 1);
+        effectVolume[effect] = volume;
+        Interlocked.Exchange(ref effectStart[effect], 1);
     }
 
     static short[] Load(string name)
@@ -57,13 +63,13 @@ internal sealed class WeatherPlayback : IDisposable
             CheckAndroid(AAudioStreamBuilder_openStream(builder, out stream), "open");
             CheckAndroid(AAudioStream_requestStart(stream), "start");
             var mixed = new short[SamplesPerBuffer];
-            int r = 0, s = 0, u = 0, t = thunder.Length;
+            int r = 0, s = 0, u = 0;
             var pinned = GCHandle.Alloc(mixed, GCHandleType.Pinned);
             try
             {
                 while (!stop)
                 {
-                    Mix(mixed, ref r, ref s, ref u, ref t);
+                    Mix(mixed, ref r, ref s, ref u);
                     int offset = 0;
                     while (!stop && offset < mixed.Length)
                     {
@@ -126,14 +132,14 @@ internal sealed class WeatherPlayback : IDisposable
                 prepared[i] = true;
             }
             var mixed = new short[SamplesPerBuffer];
-            int r = 0, s = 0, u = 0, t = thunder.Length;
+            int r = 0, s = 0, u = 0;
             int slot = 0;
             int queued = 0;
             while (!stop)
             {
                 var header = (Header)Marshal.PtrToStructure(slots[slot], typeof(Header));
                 if (queued >= slots.Length && (header.Flags & Done) == 0) { Thread.Sleep(5); continue; }
-                Mix(mixed, ref r, ref s, ref u, ref t);
+                Mix(mixed, ref r, ref s, ref u);
                 Marshal.Copy(mixed, 0, data[slot], mixed.Length);
                 Check(waveOutWrite(handle, slots[slot], (uint)headerSize), "play");
                 if (queued < slots.Length) queued++;
@@ -190,18 +196,25 @@ internal sealed class WeatherPlayback : IDisposable
 
     public void Dispose() { stop = true; }
 
-    void Mix(short[] mixed, ref int r, ref int s, ref int u, ref int t)
+    void Mix(short[] mixed, ref int r, ref int s, ref int u)
     {
-        if (Interlocked.Exchange(ref newThunder, 0) != 0) t = 0;
-        float outside = Outside, shelter = Shelter, roofRainVolume = shelter * RoofRainGain, volume = rumbleVolume;
+        for (int e = 0; e < effects.Length; e++)
+            if (Interlocked.Exchange(ref effectStart[e], 0) != 0) effectAt[e] = 0;
+        float outside = Outside, shelter = Shelter, roofRainVolume = shelter * RoofRainGain;
+        float thunderVolume = effectVolume[Thunder], crackleVolume = effectVolume[Crackle], crackVolume = effectVolume[Crack];
+        short[] thunder = effects[Thunder], crackle = effects[Crackle], crack = effects[Crack];
+        int t = effectAt[Thunder], c = effectAt[Crackle], k = effectAt[Crack];
         for (int i = 0; i < mixed.Length; i++)
         {
             float value = rain[r++] * outside + roof[s++] * shelter + roofRain[u++] * roofRainVolume;
-            if (t < thunder.Length) value += thunder[t++] * volume;
+            if (t < thunder.Length) value += thunder[t++] * thunderVolume;
+            if (c < crackle.Length) value += crackle[c++] * crackleVolume;
+            if (k < crack.Length) value += crack[k++] * crackVolume;
             mixed[i] = (short)Math.Max(short.MinValue, Math.Min(short.MaxValue, value));
             if (r == rain.Length) r = 0;
             if (s == roof.Length) s = 0;
             if (u == roofRain.Length) u = 0;
         }
+        effectAt[Thunder] = t; effectAt[Crackle] = c; effectAt[Crack] = k;
     }
 }

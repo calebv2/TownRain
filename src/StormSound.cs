@@ -1,74 +1,76 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 internal sealed class StormSound
 {
+    const float SoundSpeed = 340f, WarningSeconds = 1.15f, Visible = 1.1f;
     WeatherPlayback playback;
     GameObject sources;
     bool audioReported;
-    Material boltMaterial;
-    LineRenderer bolt;
-    int drawnStrike;
+    LightningBolt bolt;
+    Light flashLight;
+    internal Light FlashLight => flashLight;
     internal float Flash { get; private set; }
     internal bool Active => playback != null;
     float nextProbe, underCover;
     bool covered;
     int previousStrike;
-    float due;
-    float thunderDistance;
+
+    struct Strike
+    {
+        internal int Index;
+        internal float Time;
+        internal Vector3 Point;
+        internal bool Target, Warned, Heard, Grounded;
+        internal float Second, Third;
+    }
+    readonly List<Strike> strikes = new List<Strike>();
+    struct Rumble { internal float Due, Volume; internal int Effect; }
+    readonly List<Rumble> rumbles = new List<Rumble>();
 
     internal void Begin(float age, float buildup, StormPattern pattern)
     {
         End();
         sources=new GameObject("Storm ambience");
-
         playback = new WeatherPlayback();
         audioReported = false;
         previousStrike = pattern.StrikeAt(age - buildup - 1f);
-        drawnStrike = -1;
-        due = float.PositiveInfinity;
         nextProbe = 0;
         underCover = 0;
     }
 
+    // Fallback for servers without the lightning protocol: every client derives the same strikes.
     internal static Vector3 StrikePoint(Vector3 anchor,int generation,int strike)
     {
         var rng=new System.Random(generation*37+strike*739);
         float angle=(float)rng.NextDouble()*Mathf.PI*2;
-        float radius=160f+(float)rng.NextDouble()*220f;
-        return anchor+new Vector3(Mathf.Cos(angle)*radius,100f+(float)rng.NextDouble()*35f,Mathf.Sin(angle)*radius);
+        float radius=Mathf.Sqrt(Mathf.Lerp(140f*140f,1300f*1300f,(float)rng.NextDouble()));
+        return anchor+new Vector3(Mathf.Cos(angle)*radius,0,Mathf.Sin(angle)*radius);
     }
 
-    void DrawBolt(Material clouds, Vector3 point, int strike, int layer)
+    void Add(int index, float time, Vector3 point, bool target)
     {
-        if (!bolt)
-        {
-            var visual = new GameObject("Shared lightning bolt");
-            visual.transform.SetParent(sources.transform, false);
-            bolt = visual.AddComponent<LineRenderer>();
-            bolt.useWorldSpace = true;
-            bolt.widthMultiplier = 1.5f;
-            bolt.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            bolt.receiveShadows = false;
-            boltMaterial = new Material(clouds.shader);
-            bolt.sharedMaterial = boltMaterial;
-        }
-        bolt.gameObject.layer = layer;
-        if (drawnStrike == strike) return;
-        drawnStrike = strike;
-        var random = new System.Random(strike + 432);
-        var points = new Vector3[8];
-        for (int i = 0; i < points.Length; i++)
-        {
-            float x = ((float)random.NextDouble() - 0.5f) * 18f;
-            float z = ((float)random.NextDouble() - 0.5f) * 18f;
-            points[i] = point + new Vector3(x, 21f - i * 8f, z);
-        }
-        bolt.positionCount = points.Length;
-        bolt.SetPositions(points);
+        foreach (var known in strikes) if (known.Index == index) return;
+        var random = new System.Random(index * 131 + 7);
+        float second = 0.055f + (float)random.NextDouble() * 0.06f;
+        float third = random.NextDouble() < 0.6 ? second + 0.07f + (float)random.NextDouble() * 0.1f : -1f;
+        strikes.Add(new Strike { Index = index, Time = time, Point = point, Target = target, Second = second, Third = third });
     }
 
-    internal void Tick(Camera view,Material clouds,int layer,float age,float buildup,float strength,StormPattern pattern,Vector3 anchor,int generation,float flashLevel,float ambienceVolume)
+    // Two or three return strokes, each a sharp spike, plus a short afterglow.
+    static float Strokes(in Strike strike, float t, out float leader)
+    {
+        leader = t < 0 ? 0 : Mathf.Exp(-t * 9f);
+        if (t < 0) return 0;
+        float level = Mathf.SmoothStep(0, 1, t / 0.025f) * Mathf.Exp(-Mathf.Max(0, t - 0.025f) * 26f);
+        if (t >= strike.Second) level = Mathf.Max(level, 0.85f * Mathf.Exp(-(t - strike.Second) * 30f));
+        if (strike.Third > 0 && t >= strike.Third) level = Mathf.Max(level, 0.7f * Mathf.Exp(-(t - strike.Third) * 30f));
+        return level + 0.12f * Mathf.Exp(-t * 3.5f);
+    }
+
+    internal void Tick(Camera view,Material clouds,Shader shader,int layer,float age,float buildup,float strength,StormPattern pattern,
+        StormChannel channel,Vector3 anchor,int generation,float flashLevel,float ambienceVolume)
     {
         if(!sources || !view) return;
         if (!audioReported && (playback.OutputReady || playback.Error != null))
@@ -77,10 +79,11 @@ internal sealed class StormSound
             if (playback.Error != null) MelonLoader.MelonLogger.Warning(playback.Error);
             else MelonLoader.MelonLogger.Msg("Town Rain connected to the default audio output.");
         }
+        float now = Time.unscaledTime;
         Vector3 head=view.transform.position;
-        if(Time.unscaledTime>=nextProbe)
+        if(now>=nextProbe)
         {
-            nextProbe=Time.unscaledTime+0.24f;
+            nextProbe=now+0.24f;
             RaycastHit hit;
             // Cast downward from above to avoid hitting the local avatar at the ray origin.
             covered=Physics.Raycast(head+Vector3.up*120,Vector3.down,out hit,119.4f,
@@ -91,40 +94,120 @@ internal sealed class StormSound
         float ambience = wet * Mathf.Clamp01(ambienceVolume);
         playback.Outside = ambience * Mathf.Lerp(.64f,.18f,underCover);
         playback.Shelter = ambience * underCover * .74f;
-        int strike=pattern.StrikeAt(age - buildup);
-        if(strike<0)return;
-        float elapsed=age-buildup-pattern.StrikeTime(strike);
-        Vector3 point=StrikePoint(anchor,generation,strike);
-        if(strike>previousStrike)
+
+        float stormStart = now - age;
+        if (channel && channel.SupportsLightning)
         {
-            previousStrike=strike;
-            float distance = Vector3.Distance(head,point);
-            float delay=distance/343f;
-            if(elapsed<1f && strength >= 0.5f){due=Time.unscaledTime+Mathf.Max(0,delay-elapsed);thunderDistance=distance;}
+            while (channel.Strikes.Count > 0)
+            {
+                var notice = channel.Strikes.Dequeue();
+                Add(notice.Index, notice.Time, notice.Point, notice.Target);
+            }
         }
-        clouds.SetVector("_LightningDir",(point-head).normalized);
-        float glow=Mathf.SmoothStep(0,1,elapsed/.15f)*Mathf.Exp(-Mathf.Max(0,elapsed-.15f)*3f);
-        Flash = Mathf.Clamp01(flashLevel) * glow * strength;
-        clouds.SetFloat("_Lightning", Flash * 2.5f);
-        if (Flash > 0.025f && elapsed < 0.62f)
+        else
         {
-            DrawBolt(clouds,point,strike,layer);
-            bolt.enabled = true;
-            boltMaterial.SetColor("_Tint",new Color(0.77f,0.88f,1f,Mathf.Clamp01(Flash * 1.7f)));
+            int strike = pattern.StrikeAt(age - buildup);
+            if (strike > previousStrike)
+            {
+                previousStrike = strike;
+                if (strength >= 0.5f)
+                {
+                    var point = StrikePoint(anchor, generation, strike);
+                    point.y = head.y;
+                    Add(strike, stormStart + buildup + pattern.StrikeTime(strike), point, false);
+                }
+            }
         }
-        else if (bolt) bolt.enabled = false;
-        if(Time.unscaledTime>=due)
+        UpdateLightning(view, clouds, shader, layer, now, head, strength, flashLevel);
+        for (int i = rumbles.Count - 1; i >= 0; i--)
         {
-            due = float.PositiveInfinity;
-            float distanceVolume = Mathf.Clamp(1f - thunderDistance / 1600f, 0.30f, 1f);
-            playback.PlayThunder(distanceVolume * Mathf.Lerp(.95f,.58f,underCover));
+            if (now < rumbles[i].Due) continue;
+            playback.Play(rumbles[i].Effect, rumbles[i].Volume);
+            rumbles.RemoveAt(i);
         }
     }
+
+    void UpdateLightning(Camera view, Material clouds, Shader shader, int layer, float now, Vector3 head, float strength, float flashLevel)
+    {
+        float brightest = 0, leaderOfBrightest = 0;
+        int shown = -1;
+        for (int i = strikes.Count - 1; i >= 0; i--)
+        {
+            var s = strikes[i];
+            float t = now - s.Time;
+            if (t > Visible + 1f) { strikes.RemoveAt(i); continue; }
+            if (s.Target && !s.Warned && t >= -WarningSeconds)
+            {
+                s.Warned = true;
+                if (t < 0.2f) playback.Play(WeatherPlayback.Crackle, 0.55f);
+            }
+            if (t >= 0 && !s.Grounded)
+            {
+                s.Grounded = true;
+                // The client knows its own terrain best; snap the bolt to the ground it can see.
+                if (Physics.Raycast(new Vector3(s.Point.x, Mathf.Max(s.Point.y, head.y) + 600f, s.Point.z), Vector3.down, out var ground, 1400f,
+                        Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) && !s.Target) s.Point = ground.point;
+            }
+            if (t >= 0 && !s.Heard)
+            {
+                s.Heard = true;
+                float distance = Vector3.Distance(head, s.Point);
+                if (t < 1.5f)
+                {
+                    float delay = distance / SoundSpeed - t;
+                    float cover = Mathf.Lerp(.95f, .58f, underCover);
+                    rumbles.Add(new Rumble { Due = now + Mathf.Max(0, delay), Effect = WeatherPlayback.Thunder,
+                        Volume = Mathf.Clamp(1f - distance / 1600f, 0.3f, 1f) * cover });
+                    if (distance < 160f)
+                        rumbles.Add(new Rumble { Due = now + Mathf.Max(0, delay), Effect = WeatherPlayback.Crack,
+                            Volume = Mathf.Lerp(0.9f, 0.3f, distance / 160f) * cover });
+                }
+            }
+            strikes[i] = s;
+            if (t < 0 || t > Visible) continue;
+            float level = Strokes(s, t, out float leader);
+            float near = Mathf.Lerp(1f, 0.4f, Mathf.InverseLerp(200f, 1400f, Vector3.Distance(head, s.Point)));
+            level *= near;
+            if (level > brightest) { brightest = level; leaderOfBrightest = leader; shown = i; }
+        }
+        Flash = Mathf.Clamp01(flashLevel) * Mathf.Clamp01(brightest) * Mathf.Max(strength, 0.35f);
+        clouds.SetFloat("_Lightning", Flash * 2.5f);
+        if (shown < 0)
+        {
+            bolt?.Hide();
+            if (flashLight) flashLight.enabled = false;
+            return;
+        }
+        var strike = strikes[shown];
+        if (bolt == null) bolt = new LightningBolt(sources.transform, shader);
+        bolt.Build(generationSalt + strike.Index, strike.Point);
+        clouds.SetVector("_LightningDir", (bolt.Top - head).normalized);
+        bolt.Show(view, layer, Mathf.Clamp01(brightest * 1.3f) * Mathf.Max(strength, 0.5f), leaderOfBrightest);
+        if (!flashLight)
+        {
+            var go = new GameObject("TownRain lightning flash");
+            go.transform.SetParent(sources.transform, false);
+            flashLight = go.AddComponent<Light>();
+            flashLight.type = LightType.Directional;
+            flashLight.color = new Color(0.78f, 0.85f, 1f);
+            flashLight.shadows = LightShadows.None;
+            flashLight.renderMode = LightRenderMode.ForceVertex;
+        }
+        // A brief directional light from the bolt lights up the scene. Vertex lighting keeps it cheap.
+        flashLight.transform.rotation = Quaternion.LookRotation((strike.Point - bolt.Top).normalized * 0.4f + (head - bolt.Top).normalized * 0.6f);
+        flashLight.intensity = Flash * 1.4f;
+        flashLight.enabled = Flash > 0.02f;
+    }
+
+    int generationSalt;
+    internal void SetGeneration(int generation) { if (generationSalt != generation * 5003) { generationSalt = generation * 5003; strikes.Clear(); rumbles.Clear(); } }
+
     internal void End()
     {
+        bolt?.Destroy(); bolt = null;
         if(sources){sources.SetActive(false);UnityEngine.Object.Destroy(sources);} sources=null;
-        if(boltMaterial) UnityEngine.Object.Destroy(boltMaterial);
-        bolt = null; boltMaterial = null; Flash = 0;
+        flashLight = null; Flash = 0;
+        strikes.Clear(); rumbles.Clear();
         playback?.Dispose(); playback = null;
     }
     internal void Dispose()
