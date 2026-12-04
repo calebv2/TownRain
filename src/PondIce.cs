@@ -25,8 +25,14 @@ public sealed partial class TownRainTest
         internal bool[] Inside;
         internal Material Ice;
         internal Texture2D Shore;
-        internal Color[] Samples = new Color[24 * 24];
+        internal int Side;
+        internal Color[] Samples;
+        internal float[] Heights;
     }
+
+    // About one sample per 1.5 m, so the solid ice follows the visible frozen edge on big lakes too.
+    static int PondSide(Bounds bounds) =>
+        Mathf.Clamp(Mathf.CeilToInt(Mathf.Max(bounds.size.x, bounds.size.z) / 1.5f), 24, 64);
 
     readonly List<PondSurface> ponds = new List<PondSurface>();
     readonly List<Vector3> observers = new List<Vector3>();
@@ -89,7 +95,9 @@ public sealed partial class TownRainTest
                 ice.SetFloat("_Pond",1);
                 ice.SetVector("_PondBounds",new Vector4(bounds.min.x,bounds.min.z,1f/bounds.size.x,1f/bounds.size.z));
             }
-            ponds.Add(new PondSurface { Source=source, Mesh=filter.sharedMesh, Slot=slot, Bounds=bounds, Ice=ice });
+            int side = PondSide(bounds);
+            ponds.Add(new PondSurface { Source=source, Mesh=filter.sharedMesh, Slot=slot, Bounds=bounds, Ice=ice,
+                Side=side, Samples=new Color[side*side] });
             return;
         }
     }
@@ -134,7 +142,7 @@ public sealed partial class TownRainTest
             }
             if (candidateCursor==pondCandidates.Length) pondCandidates=null;
         }
-        int budget = 12;
+        int budget = 24;
         for (int i=ponds.Count-1;i>=0;i--)
         {
             var pond = ponds[i];
@@ -147,24 +155,28 @@ public sealed partial class TownRainTest
             bool visible = pond.Source.enabled && pond.Source.gameObject.activeInHierarchy;
             if (pond.Sheet && pond.Sheet.activeSelf != visible) pond.Sheet.SetActive(visible);
             if (!visible) continue;
-            while (budget > 0 && pond.Cursor < 576)
+            int side = pond.Side, cells = side*side;
+            while (budget > 0 && pond.Cursor < cells)
             {
                 budget--;
                 int cell = pond.Cursor++;
                 var b = pond.Bounds;
-                var pos = new Vector3(b.min.x + (cell%24+.5f)*b.size.x/24f,b.center.y,
-                    b.min.z + (cell/24+.5f)*b.size.z/24f);
+                var pos = new Vector3(b.min.x + (cell%side+.5f)*b.size.x/side,b.center.y,
+                    b.min.z + (cell/side+.5f)*b.size.z/side);
                 bool roof = Physics.Raycast(pos+Vector3.up*.12f,Vector3.up,256f,Solids,QueryTriggerInteraction.Ignore);
                 float depth = Physics.Raycast(pos-Vector3.up*.04f,Vector3.down,out var bed,12f,Solids,QueryTriggerInteraction.Ignore)
                     ? bed.distance : 12f;
-                pond.Samples[cell] = new Color(Mathf.Clamp01(depth/6f),roof ? 0f : 1f,0,1);
+                // Blue: the ground seen from above lies below the water line, for meshes that cannot be read.
+                bool wet = !Physics.Raycast(pos+Vector3.up*40f,Vector3.down,out var top,80f,Solids,QueryTriggerInteraction.Ignore)
+                    || IsIceCollider(top.collider) || top.point.y < pos.y-.03f;
+                pond.Samples[cell] = new Color(Mathf.Clamp01(depth/6f),roof ? 0f : 1f,wet ? 1f : 0f,1);
             }
-            if (pond.Cursor < 576) continue;
+            if (pond.Cursor < cells) continue;
             if (PhysicsOnly || (shared && shared.SupportsIce)) UpdateSheet(pond, Mathf.Clamp01((cold-35f)/1765f));
             if (PhysicsOnly) continue;
             if (!pond.Shore)
             {
-                pond.Shore = new Texture2D(24,24,TextureFormat.RGBA32,false,true);
+                pond.Shore = new Texture2D(side,side,TextureFormat.RGBA32,false,true);
                 pond.Shore.wrapMode=TextureWrapMode.Clamp;
                 pond.Shore.SetPixels(pond.Samples);
                 pond.Shore.Apply(false,true);
@@ -185,18 +197,35 @@ public sealed partial class TownRainTest
     static float Cross(Vector2 a,Vector2 b) => a.x*b.y-a.y*b.x;
 
     // Rasterize the actual water triangles once. The mesh can be concave or have islands.
+    // Each grid corner inside the water also records the water surface height there.
     static bool[] Footprint(PondSurface pond)
     {
-        var inside = new bool[25*25];
-        if (!pond.Mesh.isReadable) return inside;
+        int side=pond.Side, corners=side+1;
+        var inside = new bool[corners*corners];
+        var heights = new float[corners*corners];
+        var b = pond.Bounds;
+        for (int i=0;i<heights.Length;i++) heights[i]=b.center.y;
+        pond.Heights=heights;
+        if (!pond.Mesh.isReadable)
+        {
+            // Fall back to the raycast water test, one cell at a time.
+            for(int z=0;z<side;z++) for(int x=0;x<side;x++)
+            {
+                if (pond.Samples[z*side+x].b < .5f) continue;
+                int c=z*corners+x;
+                inside[c]=inside[c+1]=inside[c+corners]=inside[c+corners+1]=true;
+            }
+            return inside;
+        }
         var verts = pond.Mesh.vertices;
         var indices = pond.Mesh.GetTriangles(pond.Slot);
         var grid = new Vector2[verts.Length];
-        var b = pond.Bounds;
+        var level = new float[verts.Length];
         for (int i=0;i<verts.Length;i++)
         {
             var p = pond.Source.localToWorldMatrix.MultiplyPoint3x4(verts[i]);
-            grid[i]=new Vector2((p.x-b.min.x)*24/b.size.x,(p.z-b.min.z)*24/b.size.z);
+            grid[i]=new Vector2((p.x-b.min.x)*side/b.size.x,(p.z-b.min.z)*side/b.size.z);
+            level[i]=p.y;
         }
         for (int i=0;i+2<indices.Length;i+=3)
         {
@@ -205,16 +234,36 @@ public sealed partial class TownRainTest
             if (Mathf.Abs(area)<.00001f) continue;
             int x0=Mathf.Max(0,Mathf.FloorToInt(Mathf.Min(a.x,Mathf.Min(c.x,d.x))));
             int z0=Mathf.Max(0,Mathf.FloorToInt(Mathf.Min(a.y,Mathf.Min(c.y,d.y))));
-            int x1=Mathf.Min(24,Mathf.CeilToInt(Mathf.Max(a.x,Mathf.Max(c.x,d.x))));
-            int z1=Mathf.Min(24,Mathf.CeilToInt(Mathf.Max(a.y,Mathf.Max(c.y,d.y))));
+            int x1=Mathf.Min(side,Mathf.CeilToInt(Mathf.Max(a.x,Mathf.Max(c.x,d.x))));
+            int z1=Mathf.Min(side,Mathf.CeilToInt(Mathf.Max(a.y,Mathf.Max(c.y,d.y))));
             for(int z=z0;z<=z1;z++) for(int x=x0;x<=x1;x++)
             {
                 var point=new Vector2(x,z);
                 float u=Cross(point-a,d-a)/area, v=Cross(c-a,point-a)/area;
-                if(u>=-.00001f && v>=-.00001f && u+v<=1.00001f) inside[z*25+x]=true;
+                if(u<-.00001f || v<-.00001f || u+v>1.00001f) continue;
+                inside[z*corners+x]=true;
+                heights[z*corners+x]=level[indices[i]]+(level[indices[i+1]]-level[indices[i]])*u+(level[indices[i+2]]-level[indices[i]])*v;
             }
         }
         return inside;
+    }
+
+    // Matches the ice shader's shoreline mask, so wherever ice shows, it holds a player.
+    static bool CellFrozen(PondSurface pond,int x,int z,float freeze)
+    {
+        int side=pond.Side;
+        var own=pond.Samples[z*side+x];
+        if (own.g<.5f) return false;
+        // The shader blends neighbouring samples, so the shallowest neighbour decides when ice can first show here.
+        float bed=own.r;
+        for(int dz=-1;dz<=1;dz++) for(int dx=-1;dx<=1;dx++)
+            bed=Mathf.Min(bed,pond.Samples[Mathf.Clamp(z+dz,0,side-1)*side+Mathf.Clamp(x+dx,0,side-1)].r);
+        // Lowest edge distance anywhere in the cell, in the same 0 to 1 units as the shader.
+        float edge=Mathf.Min(Mathf.Min(x,side-1-x),Mathf.Min(z,side-1-z))/(float)side;
+        var b=pond.Bounds;
+        float wx=b.min.x+(x+.5f)*b.size.x/side, wz=b.min.z+(z+.5f)*b.size.z/side;
+        float threshold=Mathf.Min(bed,Mathf.Clamp01(edge*4))*.86f+.025f*Mathf.Sin(wx*.63f+wz*.41f);
+        return freeze>=.03f && freeze>threshold-.03f;
     }
 
     static void UpdateSheet(PondSurface pond,float freeze)
@@ -223,32 +272,40 @@ public sealed partial class TownRainTest
         if (pond.LastStep==step) return;
         pond.LastStep=step;
         if (pond.Inside==null) pond.Inside=Footprint(pond);
+        // Round up, so the solid sheet is never behind the ice that is drawn.
+        float reached=Mathf.Min(1f,(step+1)/40f);
+        int side=pond.Side, corners=side+1;
         var vertices=new List<Vector3>();
         var triangles=new List<int>();
         var b=pond.Bounds;
-        for(int z=0;z<24;z++) for(int x=0;x<24;x++)
+        float w=b.size.x/side,h=b.size.z/side;
+        var heights=pond.Heights;
+        var cornerIndex=new int[4];
+        var offsets=new[] { Vector3.zero, Vector3.forward*h, new Vector3(w,0,h), Vector3.right*w };
+        for(int z=0;z<side;z++) for(int x=0;x<side;x++)
         {
-            int corner=z*25+x;
-            if(!pond.Inside[corner] || !pond.Inside[corner+1] || !pond.Inside[corner+25] || !pond.Inside[corner+26]) continue;
-            // Include the neighboring texels used by the bilinear shoreline mask.
-            float bed=0, exposure=1;
-            for(int dz=-1;dz<=1;dz++) for(int dx=-1;dx<=1;dx++)
-            {
-                var sample=pond.Samples[Mathf.Clamp(z+dz,0,23)*24+Mathf.Clamp(x+dx,0,23)];
-                bed=Mathf.Max(bed,sample.r); exposure=Mathf.Min(exposure,sample.g);
-            }
-            float edge=Mathf.Min(Mathf.Min(x+1,24-x),Mathf.Min(z+1,24-z))/24f;
-            if(exposure<.99f || step/40f < Mathf.Min(bed,Mathf.Min(1,edge*4))*.86f+.055f) continue;
-            float w=b.size.x/24f,h=b.size.z/24f;
-            var origin=new Vector3(b.min.x+x*w,b.center.y+.015f,b.min.z+z*h);
+            int corner=z*corners+x;
+            cornerIndex[0]=corner; cornerIndex[1]=corner+corners; cornerIndex[2]=corner+corners+1; cornerIndex[3]=corner+1;
+            // Any water corner counts: shoreline cells hold too, so there is no gap between bank and ice.
+            float level=0; int wet=0;
+            foreach(int c in cornerIndex) if(pond.Inside[c]) { level+=heights[c]; wet++; }
+            if(wet==0 || !CellFrozen(pond,x,z,reached)) continue;
+            level/=wet;
+            var origin=new Vector3(b.min.x+x*w,0,b.min.z+z*h);
             int start=vertices.Count;
-            vertices.Add(origin); vertices.Add(origin+Vector3.forward*h);
-            vertices.Add(origin+new Vector3(w,0,h)); vertices.Add(origin+Vector3.right*w);
+            for(int k=0;k<4;k++)
+            {
+                int c=cornerIndex[k];
+                var point=origin+offsets[k];
+                point.y=(pond.Inside[c] ? heights[c] : level)+.015f;
+                vertices.Add(point);
+            }
             triangles.Add(start);triangles.Add(start+1);triangles.Add(start+2);
             triangles.Add(start);triangles.Add(start+2);triangles.Add(start+3);
         }
         if (pond.Collider) pond.Collider.sharedMesh=null;
         if (pond.CollisionMesh) Object.Destroy(pond.CollisionMesh);
+        pond.CollisionMesh=null;
         if(vertices.Count==0) return;
         if (!pond.Sheet)
         {
