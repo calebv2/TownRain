@@ -14,6 +14,8 @@ internal sealed class GpuSnow
 #endif
     internal const float FadeStart = 18f, FadeEnd = 30f;
     const float Cell = 0.5f, BoxWidth = 64f, BoxHeight = 30f, BelowHead = 12f, FlakeSize = 0.075f;
+    // Each landed flake leaves a small flat spot on the surface that fades over this many seconds.
+    const float SpotSeconds = 2.5f;
     const float FallSpeed = 1.7f, Recenter = 8f, RefreshSeconds = 20f, MapRange = 256f;
 
     internal delegate bool Region(Vector3 point);
@@ -40,6 +42,7 @@ internal sealed class GpuSnow
         material.SetVector("_SnowBox", new Vector4(BoxWidth, BoxHeight, BelowHead, FlakeSize));
         material.SetVector("_SnowMapRect", new Vector4(0, 0, 0, -100000f));
         material.SetVector("_SnowFade", new Vector4(FadeStart, FadeEnd, 0, 0));
+        material.SetVector("_SnowLanding", new Vector4(FallSpeed, SpotSeconds, 0, 0));
         body = new GameObject("TownRain GPU snowfall") { layer = layer };
         body.transform.SetParent(parent, false);
         body.AddComponent<MeshFilter>().sharedMesh = mesh;
