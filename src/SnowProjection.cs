@@ -33,7 +33,7 @@ internal sealed class SnowProjection
     readonly byte[] uses = new byte[(Fine+1)*(Fine+1)], possible = new byte[(Fine+1)*(Fine+1)];
     // Finished tiles are only re-checked for new buildings or felled trees this often.
     const float Stale = 480f;
-    internal float Coverage;
+    internal float Coverage, Brightness = 1f;
 
     sealed class Tile
     {
@@ -56,7 +56,8 @@ internal sealed class SnowProjection
         this.distant = distant;
         Width = distant ? 96 : 32;
         if (!distant) horizon = new SnowProjection(shader,layer,probe,true);
-        material = new Material(shader) { renderQueue = 2998 };
+        // Draw before the storm overlay (2995) so settled snow darkens with the overcast like the ground it covers.
+        material = new Material(shader) { renderQueue = 2994 };
         root = new GameObject(distant ? "TownRain distant snow tiles" : "TownRain snow tiles") { layer=layer };
     }
 
@@ -115,6 +116,7 @@ internal sealed class SnowProjection
             horizon.material.SetVector("_SnowNearRect",new Vector4((ax-Radius)*Width,(az-Radius)*Width,
                 (ax+Radius+1)*Width,(az+Radius+1)*Width));
             horizon.Coverage=Coverage;
+            horizon.Brightness=Brightness;
             horizon.Draw(view,daylight);
         }
         var at=new Vector2Int(Mathf.FloorToInt(pos.x/Width),Mathf.FloorToInt(pos.z/Width));
@@ -124,6 +126,7 @@ internal sealed class SnowProjection
         if(!root.activeSelf) root.SetActive(true);
         var sun=daylight ? daylight : RenderSettings.sun;
         material.SetFloat("_Coverage",Coverage);
+        material.SetFloat("_Brightness",Brightness);
         material.SetFloat("_Opacity",Mathf.Lerp(.72f,1f,SnowLight.Daylight(sun)));
     }
 

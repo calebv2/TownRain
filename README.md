@@ -72,7 +72,7 @@ During rain the server picks when and where lightning strikes, anywhere from abo
 
 Servers running an older TownRain still show lightning on updated clients, but without targeted strikes.
 
-Clients can adjust `RainAmbienceVolume` (default `0.16`, range `0` to `1`) and `CloudFlashStrength` (default `0.45`) under `[TownRain]` in their own `UserData/MelonPreferences.cfg`. Restart the client to apply changes.
+Clients can adjust `RainAmbienceVolume` (default `0.16`, range `0` to `1`), `CloudFlashStrength` (default `0.45`), and `SnowBrightness` (default `1`, range `0.3` to `1.5`, lowers or raises the brightness of falling and settled snow) under `[TownRain]` in their own `UserData/MelonPreferences.cfg`. Restart the client to apply changes.
 
 ## Build from source
 

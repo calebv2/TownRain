@@ -77,7 +77,7 @@ Shader "TownRain/SnowFall"
                 float3 inside = world - low;
 
                 float reach = length(world.xz - _SnowCenter.xz);
-                float alpha = lerp(0.62, 1.0, r.r);
+                float alpha = lerp(0.45, 0.85, r.r);
                 alpha *= 1 - smoothstep(_SnowFade.x, _SnowFade.y, reach);
                 alpha *= smoothstep(0, 2.5, inside.y) * smoothstep(0, 2.5, size.y - inside.y);
                 alpha *= saturate((_SnowFade.z - r.a) * 10);

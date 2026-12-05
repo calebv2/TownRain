@@ -391,6 +391,7 @@ public sealed partial class TownRainTest
         snowView = weatherView;
         storm.Evaluate(age, out _, out float snowDose);
         snowProjection.Coverage = Mathf.SmoothStep(0,1f,snowDose / 38f);
+        snowProjection.Brightness = SnowBrightness;
         snowProjection.Draw(weatherView,daylight);
     }
 

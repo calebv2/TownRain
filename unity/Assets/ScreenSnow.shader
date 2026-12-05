@@ -5,6 +5,7 @@ Shader "TownRain/ScreenSnow"
         _Coverage ("Accumulation", Range(0,1)) = 1
         _Opacity ("Coating opacity", Range(0,1)) = 1
         _Flake ("Falling flake", Float) = 0
+        _Brightness ("Brightness", Range(0,2)) = 1
     }
     SubShader
     {
@@ -23,7 +24,7 @@ Shader "TownRain/ScreenSnow"
             fixed4 color : COLOR;
         };
         float4 _SnowNearRect;
-        half _Coverage, _Opacity, _Flake;
+        half _Coverage, _Opacity, _Flake, _Brightness;
             float grain(float2 p)
             {
                 float2 cell=floor(p), f=frac(p);
@@ -35,7 +36,7 @@ Shader "TownRain/ScreenSnow"
         {
             if (_Flake > .5)
             {
-                o.Albedo = i.color.rgb;
+                o.Albedo = i.color.rgb * .82 * _Brightness;
                 o.Alpha = i.color.a;
                 return;
             }
@@ -49,16 +50,17 @@ Shader "TownRain/ScreenSnow"
             // Thin snow stays patchy and lets the ground show; a settled layer on open, level ground
             // becomes a solid white blanket instead of a translucent film.
             float depth=fill*slope;
-            float cover=lerp(.42+.16*drift,.97,smoothstep(.45,1,depth));
+            float cover=lerp(.42+.16*drift,.92,smoothstep(.45,1,depth));
             o.Alpha=saturate(cover+.05*(detail-.5))*depth*edge*_Opacity;
             clip(o.Alpha-.003);
             // Thin cover and shaded hollows read slightly blue-grey; deep, sunlit snow is brighter.
-            half3 thin=half3(.78,.83,.90), deep=half3(.93,.95,.97);
-            o.Albedo=lerp(thin,deep,saturate(depth*.8+.25*detail))*(.95+.06*detail);
+            // Kept below pure white: a near-opaque white blanket under full sun is blinding in a headset.
+            half3 thin=half3(.60,.65,.72), deep=half3(.74,.77,.81);
+            o.Albedo=lerp(thin,deep,saturate(depth*.8+.25*detail))*(.95+.06*detail)*_Brightness;
             // Sparse glints that move with the viewpoint, only close up and in daylight to avoid shimmer.
             float close=1-smoothstep(3,11,length(_WorldSpaceCameraPos-world));
             float glint=step(.93,grain(world.xz*23+normalize(i.viewDir).xz*2.7));
-            o.Emission=glint*close*depth*saturate((_Opacity-.72)/.28)*.28;
+            o.Emission=glint*close*depth*saturate((_Opacity-.72)/.28)*.10*_Brightness;
         }
         ENDCG
     }

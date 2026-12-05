@@ -22,10 +22,10 @@ using WeatherParticle = UnityEngine.ParticleSystem.EmitParams;
 using Object = UnityEngine.Object;
 
 #if QUEST
-[assembly: MelonInfo(typeof(TownRainTest), "TownRain Quest", "1.11.0", "Town Rain Test")]
+[assembly: MelonInfo(typeof(TownRainTest), "TownRain Quest", "1.11.1", "Town Rain Test")]
 [assembly: MelonGame("Alta", "Att_Quest")]
 #else
-[assembly: MelonInfo(typeof(TownRainTest), "TownRain", "1.11.0", "TownRain")]
+[assembly: MelonInfo(typeof(TownRainTest), "TownRain", "1.11.1", "TownRain")]
 [assembly: MelonGame("Alta", "A Township Tale")]
 #endif
 
@@ -80,7 +80,7 @@ public sealed partial class TownRainTest : MelonMod
     int sharedGeneration = -1;
     bool sharedRain;
     StormSound sound;
-    MelonPreferences_Entry<float> flash, rainVolume;
+    MelonPreferences_Entry<float> flash, rainVolume, snowBrightness;
     Vector3 strikeAnchor;
     int pattern;
     StormPattern stormPattern;
@@ -88,6 +88,8 @@ public sealed partial class TownRainTest : MelonMod
     MeshRenderer puddleRenderer;
 
     float Unit() { return (float)random.NextDouble(); }
+
+    float SnowBrightness => snowBrightness == null ? 1f : Mathf.Clamp(snowBrightness.Value, 0.3f, 1.5f);
 
     bool snow;
     Mesh nativeSnowflakes;
@@ -117,7 +119,7 @@ public sealed partial class TownRainTest : MelonMod
         {
             StormHost.Initialize();
             HarmonyInstance.PatchAll(typeof(TownRainTest).Assembly);
-            LoggerInstance.Msg("TownRain 1.11.0 initialized as a dedicated weather server.");
+            LoggerInstance.Msg("TownRain 1.11.1 initialized as a dedicated weather server.");
             return;
         }
 #endif
@@ -140,6 +142,8 @@ public sealed partial class TownRainTest : MelonMod
         nativeSnowflakes = FindNativeSnowflakes();
         var preferences = MelonPreferences.CreateCategory("TownRain");
         flash = preferences.CreateEntry("CloudFlashStrength", 0.45f);
+        snowBrightness = preferences.CreateEntry("SnowBrightness", 1f,
+            description: "Brightness of falling and settled snow, from 0.3 (dim) to 1.5. 1 is the default.");
         rainVolume = preferences.CreateEntry("RainAmbienceVolume", 0.16f,
             description: "Rain and roof patter volume from 0 (muted) to 1 (full).");
         #if QUEST
@@ -149,9 +153,9 @@ public sealed partial class TownRainTest : MelonMod
         Camera.onPreCull += PrepareSky;
         #endif
 #if QUEST
-        LoggerInstance.Msg("TownRain Quest 1.11.0 initialized. Waiting for server weather.");
+        LoggerInstance.Msg("TownRain Quest 1.11.1 initialized. Waiting for server weather.");
 #else
-        LoggerInstance.Msg("TownRain 1.11.0 initialized as a weather client. Waiting for server weather.");
+        LoggerInstance.Msg("TownRain 1.11.1 initialized as a weather client. Waiting for server weather.");
 #endif
     }
 
@@ -533,14 +537,19 @@ public sealed partial class TownRainTest : MelonMod
         {
             day = SnowLight.Daylight(daylight);
             cloudMaterial.SetColor("_Tint", SnowLight.Clouds(day));
-            snowTint = SnowLight.Flakes(day);
-            if (!flakeMaterial) material.SetColor("_Tint", snowTint);
+            if (!flakeMaterial) material.SetColor("_Tint", SnowLight.Flakes(day));
         }
         HouseSkyWeather.SetWeather(coverage, snow, day);
         hazeLight = Mathf.Lerp(0.14f, 1f, day);
         float target = Mathf.Lerp(snow ? 0.015f : 0.12f, maxOpacity, day) * coverage * (snow ? 0.55f : 1f);
         stormStrength = Mathf.MoveTowards(stormStrength, target, Time.unscaledDeltaTime * 0.6f);
         stormMaterial.SetColor("_Tint", new Color(0.008f, 0.014f, 0.025f, stormStrength * (1 - 0.52f * (sound?.Flash ?? 0))));
+        if (snow)
+        {
+            // GPU flakes draw after the storm overlay, so darken them by the same amount as the scenery behind them.
+            var flakes = SnowLight.Flakes(day) * (1f - stormStrength) * 0.82f * SnowBrightness;
+            snowTint = new Color(flakes.r, flakes.g, flakes.b, 1f);
+        }
     }
 
     ParticleSystem MakeParticles(string name, Mesh mesh, int cap)
