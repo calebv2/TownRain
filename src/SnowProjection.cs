@@ -226,12 +226,13 @@ internal sealed class SnowProjection
         float distance=Mathf.Max(Mathf.Abs(point.x-head.x),Mathf.Abs(point.z-head.z));
         return distance>width*.5f && distance<=width*1.5f;
     }
-    internal void Hide() { horizon?.Hide(); if(root.activeSelf) root.SetActive(false); }
+    internal void Hide() { horizon?.Hide(); if(root && root.activeSelf) root.SetActive(false); }
     internal void Destroy()
     {
         Hide();
         horizon?.Destroy();
         foreach(var tile in cache.Values) tile.Release();
-        Object.Destroy(root); Object.Destroy(material);
+        if (root) Object.Destroy(root);
+        if (material) Object.Destroy(material);
     }
 }

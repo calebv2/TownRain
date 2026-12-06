@@ -186,11 +186,13 @@ public sealed partial class TownRainTest
         float[] heights = { -45f, -6f, 70f, 170f };
         const int segments = 64;
         var colour = snowy ? new Color(0.80f, 0.83f, 0.88f) : new Color(0.42f, 0.48f, 0.55f);
-        foreach (float radius in new[] { near, hazeFar })
+        // Snow fades in over several faint shells: one strong wall close by showed as a visible line on the ground.
+        var radii = snowy ? new[] { near, 52f, 75f, 105f, hazeFar } : new[] { near, hazeFar };
+        foreach (float radius in radii)
         {
-            float opacity = radius == near ? (snowy ? 0.20f : 0.14f) : (snowy ? 0.42f : 0.26f);
+            float opacity = snowy ? (radius == hazeFar ? 0.30f : 0.065f) : (radius == near ? 0.14f : 0.26f);
             float[] alpha = { 0f, opacity, opacity * 0.75f, 0f };
-            float tiles = Mathf.Round(radius * 2f * Mathf.PI / (snowy ? 18f : 26f)), stretch = radius == near ? 38f : 75f;
+            float tiles = Mathf.Round(radius * 2f * Mathf.PI / (snowy ? 18f : 26f)), stretch = radius == hazeFar ? 75f : 38f;
             int first = verts.Count;
             for (int row = 0; row < heights.Length; row++)
             for (int col = 0; col <= segments; col++)

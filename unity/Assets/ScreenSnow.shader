@@ -14,17 +14,33 @@ Shader "TownRain/ScreenSnow"
         ZWrite Off
         CGPROGRAM
         #pragma target 3.5
-        #pragma surface surf Lambert alpha:fade exclude_path:deferred
+        #pragma surface surf Lambert alpha:fade exclude_path:deferred vertex:vert
         #pragma multi_compile_instancing
         struct Input
         {
-            float3 worldPos;
+            float3 snowPos;
             float3 worldNormal;
             float3 viewDir;
             fixed4 color : COLOR;
         };
         float4 _SnowNearRect;
         half _Coverage, _Opacity, _Flake, _Brightness;
+
+        // Far tiles are sampled every 4 to 12 m and sink under convex ground between samples.
+        // Sliding a vertex along its own view ray keeps it at the same spot on screen but brings it
+        // in front of the terrain, so distant snow shows without floating sheets or a visible edge.
+        void vert(inout appdata_full v, out Input o)
+        {
+            UNITY_INITIALIZE_OUTPUT(Input, o);
+            float3 world = mul(unity_ObjectToWorld, v.vertex).xyz;
+            o.snowPos = world;
+            if (_Flake > .5) return;
+            float3 toCamera = _WorldSpaceCameraPos - world;
+            float distance = length(toCamera);
+            float pull = min(max(distance - 24, 0) * .025, 6);
+            world += toCamera / max(distance, .001) * pull;
+            v.vertex.xyz = mul(unity_WorldToObject, float4(world, 1)).xyz;
+        }
             float grain(float2 p)
             {
                 float2 cell=floor(p), f=frac(p);
@@ -40,7 +56,7 @@ Shader "TownRain/ScreenSnow"
                 o.Alpha = i.color.a;
                 return;
             }
-            float3 world=i.worldPos;
+            float3 world=i.snowPos;
             if (all(world.xz>=_SnowNearRect.xy) && all(world.xz<_SnowNearRect.zw)) discard;
             float drift=grain(world.xz*.31);
             float detail=grain(world.xz*2.4);

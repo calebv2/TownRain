@@ -13,7 +13,7 @@ internal sealed class GpuSnow
     const int Flakes = 7200, MapSide = 160, RaysPerFrame = 192;
 #endif
     internal const float FadeStart = 18f, FadeEnd = 30f;
-    const float Cell = 0.5f, BoxWidth = 64f, BoxHeight = 30f, BelowHead = 12f, FlakeSize = 0.075f;
+    const float Cell = 0.5f, BoxWidth = 64f, BoxHeight = 30f, BelowHead = 12f, FlakeSize = 0.09f;
     // Each landed flake leaves a small flat spot on the surface that fades over this many seconds.
     const float SpotSeconds = 2.5f;
     const float FallSpeed = 1.7f, Recenter = 8f, RefreshSeconds = 20f, MapRange = 256f;
