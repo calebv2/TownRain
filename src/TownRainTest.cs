@@ -22,10 +22,10 @@ using WeatherParticle = UnityEngine.ParticleSystem.EmitParams;
 using Object = UnityEngine.Object;
 
 #if QUEST
-[assembly: MelonInfo(typeof(TownRainTest), "TownRain Quest", "1.11.1", "Town Rain Test")]
+[assembly: MelonInfo(typeof(TownRainTest), "TownRain Quest", "1.11.2", "Town Rain Test")]
 [assembly: MelonGame("Alta", "Att_Quest")]
 #else
-[assembly: MelonInfo(typeof(TownRainTest), "TownRain", "1.11.1", "TownRain")]
+[assembly: MelonInfo(typeof(TownRainTest), "TownRain", "1.11.2", "TownRain")]
 [assembly: MelonGame("Alta", "A Township Tale")]
 #endif
 
@@ -81,6 +81,7 @@ public sealed partial class TownRainTest : MelonMod
     bool sharedRain;
     StormSound sound;
     MelonPreferences_Entry<float> flash, rainVolume, snowBrightness;
+    MelonPreferences_Entry<bool> gpuSnowfall;
     Vector3 strikeAnchor;
     int pattern;
     StormPattern stormPattern;
@@ -119,7 +120,7 @@ public sealed partial class TownRainTest : MelonMod
         {
             StormHost.Initialize();
             HarmonyInstance.PatchAll(typeof(TownRainTest).Assembly);
-            LoggerInstance.Msg("TownRain 1.11.1 initialized as a dedicated weather server.");
+            LoggerInstance.Msg("TownRain 1.11.2 initialized as a dedicated weather server.");
             return;
         }
 #endif
@@ -144,6 +145,8 @@ public sealed partial class TownRainTest : MelonMod
         flash = preferences.CreateEntry("CloudFlashStrength", 0.45f);
         snowBrightness = preferences.CreateEntry("SnowBrightness", 1f,
             description: "Brightness of falling and settled snow, from 0.3 (dim) to 1.5. 1 is the default.");
+        gpuSnowfall = preferences.CreateEntry("GpuSnowfall", true,
+            description: "Draw falling snow on the graphics card. Set to false to use the older particle snow.");
         rainVolume = preferences.CreateEntry("RainAmbienceVolume", 0.16f,
             description: "Rain and roof patter volume from 0 (muted) to 1 (full).");
         #if QUEST
@@ -153,9 +156,9 @@ public sealed partial class TownRainTest : MelonMod
         Camera.onPreCull += PrepareSky;
         #endif
 #if QUEST
-        LoggerInstance.Msg("TownRain Quest 1.11.1 initialized. Waiting for server weather.");
+        LoggerInstance.Msg("TownRain Quest 1.11.2 initialized. Waiting for server weather.");
 #else
-        LoggerInstance.Msg("TownRain 1.11.1 initialized as a weather client. Waiting for server weather.");
+        LoggerInstance.Msg("TownRain 1.11.2 initialized as a weather client. Waiting for server weather.");
 #endif
     }
 
@@ -405,7 +408,7 @@ public sealed partial class TownRainTest : MelonMod
             ", eyes=" + view.stereoTargetEye + ", layer=" + root.layer);
         CreateClouds(view);
         CreateStormLighting(view);
-        if (snow && snowFallShader && snowFallShader.isSupported)
+        if (snow && snowFallShader && snowFallShader.isSupported && (gpuSnowfall == null || gpuSnowfall.Value))
         {
             gpuSnow = new GpuSnow(snowFallShader, root.transform, root.layer, weatherRegions.Contains);
             CreateHaze(true);
@@ -547,7 +550,8 @@ public sealed partial class TownRainTest : MelonMod
         if (snow)
         {
             // GPU flakes draw after the storm overlay, so darken them by the same amount as the scenery behind them.
-            var flakes = SnowLight.Flakes(day) * (1f - stormStrength) * 0.82f * SnowBrightness;
+            // Only half the overlay's darkening: fully darkened grey flakes disappeared against the overcast sky.
+            var flakes = SnowLight.Flakes(day) * (1f - 0.5f * stormStrength) * 0.9f * SnowBrightness;
             snowTint = new Color(flakes.r, flakes.g, flakes.b, 1f);
         }
     }

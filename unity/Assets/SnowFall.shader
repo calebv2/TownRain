@@ -77,7 +77,7 @@ Shader "TownRain/SnowFall"
                 float3 inside = world - low;
 
                 float reach = length(world.xz - _SnowCenter.xz);
-                float alpha = lerp(0.45, 0.85, r.r);
+                float alpha = lerp(0.6, 0.95, r.r);
                 alpha *= 1 - smoothstep(_SnowFade.x, _SnowFade.y, reach);
                 alpha *= smoothstep(0, 2.5, inside.y) * smoothstep(0, 2.5, size.y - inside.y);
                 alpha *= saturate((_SnowFade.z - r.a) * 10);
@@ -154,8 +154,9 @@ Shader "TownRain/SnowFall"
             fixed4 frag(Output i) : SV_Target
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
-                float soft = saturate(1 - dot(i.corner.xy, i.corner.xy));
-                soft *= soft;
+                // A broad soft disc: a squared falloff left only a tiny bright core that vanished in a headset.
+                float soft = saturate(1.15 - dot(i.corner.xy, i.corner.xy));
+                soft = soft * (2 - soft);
                 return fixed4(_SnowTint.rgb * (0.86 + 0.14 * soft), soft * i.corner.z);
             }
             ENDCG
