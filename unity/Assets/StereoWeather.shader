@@ -14,6 +14,12 @@ Shader "TownRain/StereoWeather"
             #pragma fragment frag
             #pragma multi_compile_instancing
             #pragma multi_compile __ STEREO_INSTANCING_ON STEREO_MULTIVIEW_ON UNITY_SINGLE_PASS_STEREO
+            #pragma multi_compile _ TOWNRAIN_STEREO
+            // ATT never switches bundled shaders to their single-pass instanced version, so TownRain
+            // turns this keyword on for headset cameras and the shader enables stereo instancing itself.
+            #if defined(TOWNRAIN_STEREO) && !defined(STEREO_INSTANCING_ON)
+            #define STEREO_INSTANCING_ON 1
+            #endif
             #include "UnityCG.cginc"
             sampler2D _MainTex;
             float4 _PondBounds;
