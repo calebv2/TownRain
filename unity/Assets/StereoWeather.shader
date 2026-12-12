@@ -8,13 +8,15 @@ Shader "TownRain/StereoWeather"
         Blend [_SrcBlend] [_DstBlend]
         Pass
         {
-            CGPROGRAM
+            HLSLPROGRAM
             #pragma target 3.5
             #pragma vertex vert
             #pragma fragment frag
             #pragma multi_compile_instancing
             #pragma multi_compile __ STEREO_INSTANCING_ON STEREO_MULTIVIEW_ON UNITY_SINGLE_PASS_STEREO
             #pragma multi_compile _ TOWNRAIN_STEREO
+            // HLSLPROGRAM (not CGPROGRAM): CGPROGRAM includes HLSLSupport before this define, which left
+            // UNITY_STEREO_INSTANCING_ENABLED off and drew everything into the left eye only.
             // ATT never switches bundled shaders to their single-pass instanced version, so TownRain
             // turns this keyword on for headset cameras and the shader enables stereo instancing itself.
             #if defined(TOWNRAIN_STEREO) && !defined(STEREO_INSTANCING_ON)
@@ -45,8 +47,10 @@ Shader "TownRain/StereoWeather"
                         o.pos.z = o.pos.w * 0.999999;
                     #endif
                 }
+                // The storm overlay is one triangle given directly in clip space that covers each eye's whole view,
+                // just inside the near plane. No world shape exists that another camera could see from outside.
                 if (_Storm > 0.5)
-                    o.pos.z = o.pos.w * UNITY_NEAR_CLIP_VALUE;
+                    o.pos = float4(v.vertex.xy, UNITY_NEAR_CLIP_VALUE * 0.9999, 1);
                 o.color = v.color * _Tint;
                 o.uv = v.uv;
                 o.world = mul(unity_ObjectToWorld, v.vertex).xyz;
@@ -101,7 +105,7 @@ Shader "TownRain/StereoWeather"
                 }
                 return surface;
             }
-            ENDCG
+            ENDHLSL
         }
     }
 }

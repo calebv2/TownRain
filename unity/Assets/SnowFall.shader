@@ -15,13 +15,15 @@ Shader "TownRain/SnowFall"
         Blend SrcAlpha OneMinusSrcAlpha
         Pass
         {
-            CGPROGRAM
+            HLSLPROGRAM
             #pragma target 3.5
             #pragma vertex vert
             #pragma fragment frag
             #pragma multi_compile_instancing
             #pragma multi_compile __ STEREO_INSTANCING_ON STEREO_MULTIVIEW_ON UNITY_SINGLE_PASS_STEREO
             #pragma multi_compile _ TOWNRAIN_STEREO
+            // HLSLPROGRAM (not CGPROGRAM): CGPROGRAM includes HLSLSupport before this define, which left
+            // UNITY_STEREO_INSTANCING_ENABLED off and drew everything into the left eye only.
             // ATT never switches bundled shaders to their single-pass instanced version, so TownRain
             // turns this keyword on for headset cameras and the shader enables stereo instancing itself.
             #if defined(TOWNRAIN_STEREO) && !defined(STEREO_INSTANCING_ON)
@@ -165,7 +167,7 @@ Shader "TownRain/SnowFall"
                 soft = soft * (2 - soft);
                 return fixed4(_SnowTint.rgb * (0.86 + 0.14 * soft), soft * i.corner.z);
             }
-            ENDCG
+            ENDHLSL
         }
     }
     Fallback Off

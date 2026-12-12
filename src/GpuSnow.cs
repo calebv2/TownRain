@@ -16,31 +16,23 @@ internal sealed class GpuSnow
     const float Cell = 0.5f, BoxWidth = 64f, BoxHeight = 30f, BelowHead = 12f, FlakeSize = 0.09f;
     // Each landed flake leaves a small flat spot on the surface that fades over this many seconds.
     const float SpotSeconds = 2.5f;
-    const float FallSpeed = 1.7f, Recenter = 8f, RefreshSeconds = 20f, MapRange = 256f;
+    const float FallSpeed = 1.7f, Recenter = 8f, RefreshSeconds = 20f;
 
     internal delegate bool Region(Vector3 point);
-    readonly Region excluded;
     readonly Mesh mesh;
     readonly Material material;
     readonly GameObject body;
-    readonly Texture2D map;
-    readonly Color[] pending = new Color[MapSide * MapSide];
-    int cursor = -1;
-    Vector3 pendingCenter, builtCenter;
-    float pendingBase, lastBuilt;
-    bool hasMap;
+    readonly ShelterMap map;
     Vector3 drift, wind;
 
     internal GpuSnow(Shader shader, Transform parent, int layer, Region excluded)
     {
-        this.excluded = excluded;
         mesh = BuildMesh();
-        map = new Texture2D(MapSide, MapSide, TextureFormat.RGBA32, false, true)
-            { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp, name = "TownRain snow shelter" };
+        map = new ShelterMap(MapSide, Cell, RaysPerFrame, Recenter, RefreshSeconds, p => excluded(p), "TownRain snow shelter");
         material = new Material(shader);
-        material.SetTexture("_SnowMap", map);
+        material.SetTexture("_SnowMap", map.Texture);
         material.SetVector("_SnowBox", new Vector4(BoxWidth, BoxHeight, BelowHead, FlakeSize));
-        material.SetVector("_SnowMapRect", new Vector4(0, 0, 0, -100000f));
+        material.SetVector("_SnowMapRect", map.Rect);
         material.SetVector("_SnowFade", new Vector4(FadeStart, FadeEnd, 0, 0));
         material.SetVector("_SnowLanding", new Vector4(FallSpeed, SpotSeconds, 0, 0));
         body = new GameObject("TownRain GPU snowfall") { layer = layer };
@@ -95,12 +87,12 @@ internal sealed class GpuSnow
     {
         if (!view) { body.SetActive(false); return; }
         Vector3 head = view.transform.position;
-        Scan(head);
+        if (map.Scan(head)) material.SetVector("_SnowMapRect", map.Rect);
         float dt = Mathf.Min(Time.deltaTime, 0.1f);
         wind = Vector3.MoveTowards(wind, windTarget, dt * 0.6f);
         drift += new Vector3(wind.x, FallSpeed, wind.z) * dt;
         // A storm lasts at most an hour (about 6 km of fall), well within float precision for millimetre motion.
-        bool visible = density > 0.002f && hasMap;
+        bool visible = density > 0.002f && map.Ready;
         if (body.activeSelf != visible) body.SetActive(visible);
         if (!visible) return;
         material.SetVector("_SnowCenter", head);
@@ -109,47 +101,11 @@ internal sealed class GpuSnow
         material.SetColor("_SnowTint", tint);
     }
 
-    void Scan(Vector3 head)
-    {
-        if (cursor < 0)
-        {
-            float moved = new Vector2(head.x - builtCenter.x, head.z - builtCenter.z).magnitude;
-            if (hasMap && moved < Recenter && Time.unscaledTime - lastBuilt < RefreshSeconds) return;
-            pendingCenter = new Vector3(Mathf.Floor(head.x / Cell) * Cell, head.y, Mathf.Floor(head.z / Cell) * Cell);
-            pendingBase = head.y - MapRange * 0.5f;
-            cursor = 0;
-        }
-        float originX = pendingCenter.x - MapSide * Cell * 0.5f, originZ = pendingCenter.z - MapSide * Cell * 0.5f;
-        int end = Mathf.Min(cursor + RaysPerFrame, pending.Length);
-        for (; cursor < end; cursor++)
-        {
-            float x = originX + (cursor % MapSide + 0.5f) * Cell, z = originZ + (cursor / MapSide + 0.5f) * Cell;
-            pending[cursor] = Sample(x, z);
-        }
-        if (cursor < pending.Length) return;
-        map.SetPixels(pending);
-        map.Apply(false, false);
-        material.SetVector("_SnowMapRect", new Vector4(originX, originZ, 1f / (MapSide * Cell), pendingBase));
-        builtCenter = pendingCenter; lastBuilt = Time.unscaledTime; hasMap = true; cursor = -1;
-    }
-
-    Color Sample(float x, float z)
-    {
-        if (!Physics.Raycast(new Vector3(x, pendingCenter.y + 512f, z), Vector3.down, out var hit, 768f,
-                Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
-            return new Color(0, 0, 0, 1);
-        if (excluded(hit.point)) return new Color(1, 1, 0, 1);
-        // Carried and moving objects should not leave a dry column behind them.
-        if (hit.rigidbody && !hit.rigidbody.isKinematic) return new Color(0, 0, 0, 1);
-        int height = Mathf.Clamp(Mathf.RoundToInt((hit.point.y - pendingBase) * 256f), 0, 65535);
-        return new Color((height >> 8) / 255f, (height & 255) / 255f, 0, 1);
-    }
-
     internal void Destroy()
     {
         if (body) Object.Destroy(body);
         if (mesh) Object.Destroy(mesh);
         if (material) Object.Destroy(material);
-        if (map) Object.Destroy(map);
+        map.Destroy();
     }
 }

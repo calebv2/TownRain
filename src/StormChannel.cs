@@ -80,6 +80,12 @@ public static class TownWeatherCommands
         return StormChannel.DescribeSchedule();
     }
 
+    [Command("forecast", "Current weather and the next three storms as JSON, for the Discord bot and the dashboard.")]
+    public static string Forecast()
+    {
+        return StormChannel.ForecastJson();
+    }
+
     [Command("start", "Start rain for up to 15 minutes or snow for up to 60 minutes, including buildup and clearing.")]
     public static string Start(string weather, int minutes)
     {
@@ -212,6 +218,7 @@ internal sealed class StormChannel : MonoBehaviour
         SnowEncounters.Reset();
         hostPattern = null; hits.Clear();
         listeners.Clear(); hostGeneration=schedule.Next(1, 65000); hostWeather=Clear; hostInitialCold=0;
+        plan.Clear(); forecastPattern = null; nextForecastWrite = 0; scheduledOnce = false;
         scheduled=false; hasOrigin=false; buildup=steady=clearing=0;
     }
 
@@ -228,17 +235,22 @@ internal sealed class StormChannel : MonoBehaviour
         if (!scheduled)
         {
             scheduled = true;
-            nextChange = now + FirstStormWait.Pick(schedule);
+            plan.Clear();
+            FillPlan();
+            nextChange = now + plan[0].GapBefore;
         }
+        if (now >= nextForecastWrite) WriteForecast(now);
         SnowEncounters.Tick(hostWeather == Snow && now >= started+buildup && now < nextChange-clearing, hostGeneration, now);
         HostLightning(now);
         if (now < nextChange) return;
 
         if (hostWeather == Clear)
         {
-            int kind = schedule.Next(100) < Mathf.Clamp(SnowChance.Value, 0, 100) ? Snow : Rain;
-            var duration = kind == Snow ? SnowLength : RainLength;
-            BeginStorm(kind, duration.Pick(schedule, lowerBound: 3), now, manual: false);
+            FillPlan();
+            var next = plan[0];
+            plan.RemoveAt(0);
+            FillPlan();
+            BeginStorm(next.Kind, next.Seconds, now, manual: false);
         }
         else
         {
@@ -252,7 +264,9 @@ internal sealed class StormChannel : MonoBehaviour
         float now = Time.realtimeSinceStartup;
         int remaining = Math.Max(0, (int)Math.Ceiling(nextChange - now));
         string time = FormatTime(remaining);
-        if (hostWeather == Clear) return $"Clear skies. Next storm buildup in {time}.";
+        if (hostWeather == Clear) return plan.Count > 0
+            ? $"Clear skies. Next: {Name(plan[0].Kind)} for about {(plan[0].Seconds + 59) / 60} min, buildup in {time}."
+            : $"Clear skies. Next storm buildup in {time}.";
         string kind = hostWeather == Snow ? "Snow" : "Rain";
         float precipitationWait = started + buildup - now;
         if (precipitationWait > 0)
@@ -280,7 +294,8 @@ internal sealed class StormChannel : MonoBehaviour
         hostInitialCold = Mathf.RoundToInt(ColdAt(hostInitialCold, hostWeather, now-started, buildup));
         hostWeather = Clear;
         buildup = steady = clearing = 0;
-        nextChange = now + ClearPeriod.Pick(schedule);
+        FillPlan();
+        nextChange = now + plan[0].GapBefore;
         PublishChange(now);
     }
 
@@ -297,8 +312,103 @@ internal sealed class StormChannel : MonoBehaviour
         PublishChange(now);
     }
 
+    // Upcoming storms are rolled ahead of time so the forecast can name them. The first entry's gap is
+    // the clear time before it; when a storm is running, that gap starts when the storm ends.
+    struct PlannedStorm { internal int Kind, Seconds, GapBefore; }
+    const int PlannedAhead = 3;
+    static readonly List<PlannedStorm> plan = new List<PlannedStorm>();
+    static StormPattern forecastPattern;
+    static int forecastGeneration;
+    static float nextForecastWrite;
+
+    static void FillPlan()
+    {
+        while (plan.Count < PlannedAhead)
+        {
+            int kind = schedule.Next(100) < Mathf.Clamp(SnowChance.Value, 0, 100) ? Snow : Rain;
+            var duration = kind == Snow ? SnowLength : RainLength;
+            int gap = !scheduledOnce ? FirstStormWait.Pick(schedule) : ClearPeriod.Pick(schedule);
+            scheduledOnce = true;
+            plan.Add(new PlannedStorm { Kind = kind, Seconds = duration.Pick(schedule, lowerBound: 3), GapBefore = gap });
+        }
+    }
+    static bool scheduledOnce;
+
+    static string Name(int kind) => kind == Snow ? "snow" : kind == Rain ? "rain" : "clear";
+
+    internal static string ForecastJson()
+    {
+        float now = Time.realtimeSinceStartup;
+        if (!scheduled) return "{\"version\":1,\"ready\":false}";
+        var invariant = System.Globalization.CultureInfo.InvariantCulture;
+        int change = Math.Max(0, (int)Math.Ceiling(nextChange - now));
+        string phase = "clear";
+        float intensity = 0f;
+        int precipitationIn = 0, thunder = 0;
+        if (hostWeather != Clear)
+        {
+            if (forecastPattern == null || forecastGeneration != hostGeneration)
+            {
+                forecastPattern = new StormPattern(hostGeneration, hostWeather == Snow, steady + clearing, steady);
+                forecastGeneration = hostGeneration;
+            }
+            float precipitation = now - started - buildup;
+            if (precipitation < 0) { phase = "building"; precipitationIn = (int)Math.Ceiling(-precipitation); }
+            else
+            {
+                phase = change <= clearing ? "tapering" : "falling";
+                forecastPattern.Evaluate(precipitation, out intensity, out _);
+            }
+            if (hostWeather == Rain) thunder = Math.Max(0, Math.Min(forecastPattern.StrikeCount, MaxStrikeIndex + 1) - Math.Max(0, forecastPattern.StrikeAt(Math.Max(0f, precipitation)) + 1));
+        }
+        int cold = Mathf.RoundToInt(HostCold);
+        var json = new System.Text.StringBuilder(512);
+        json.Append("{\"version\":1,\"ready\":true");
+        json.Append(",\"time\":").Append(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+        json.Append(",\"weather\":\"").Append(Name(hostWeather)).Append('"');
+        json.Append(",\"phase\":\"").Append(phase).Append('"');
+        json.Append(",\"changeIn\":").Append(change);
+        json.Append(",\"precipitationIn\":").Append(precipitationIn);
+        json.Append(",\"intensity\":").Append(intensity.ToString("0.00", invariant));
+        json.Append(",\"thunderLeft\":").Append(thunder);
+        json.Append(",\"cold\":").Append(cold);
+        json.Append(",\"pondsFrozen\":").Append(cold >= 110 ? "true" : "false");
+        json.Append(",\"upcoming\":[");
+        long at = change;
+        for (int i = 0; i < plan.Count; i++)
+        {
+            if (i > 0) at += plan[i - 1].Seconds + plan[i].GapBefore;
+            else if (hostWeather != Clear) at += plan[0].GapBefore;
+            if (i > 0) json.Append(',');
+            json.Append("{\"weather\":\"").Append(Name(plan[i].Kind)).Append("\",\"startsIn\":").Append(at)
+                .Append(",\"minutes\":").Append((plan[i].Seconds + 59) / 60).Append('}');
+        }
+        json.Append("]}");
+        return json.ToString();
+    }
+
+    static void WriteForecast(float now)
+    {
+        nextForecastWrite = now + 15f;
+        try
+        {
+            string folder = System.IO.Path.Combine(MelonLoader.Utils.MelonEnvironment.UserDataDirectory, "TownRain");
+            System.IO.Directory.CreateDirectory(folder);
+            string path = System.IO.Path.Combine(folder, "forecast.json"), temp = path + ".tmp";
+            System.IO.File.WriteAllText(temp, ForecastJson());
+            if (System.IO.File.Exists(path)) System.IO.File.Delete(path);
+            System.IO.File.Move(temp, path);
+        }
+        catch (Exception error)
+        {
+            nextForecastWrite = now + 300f;
+            MelonLogger.Warning("Could not write the weather forecast file: " + error.Message);
+        }
+    }
+
     static void PublishChange(float now)
     {
+        nextForecastWrite = 0;
         started=now; hostGeneration=hostGeneration%65000+1; hasOrigin=false; hostOrigin=Vector3.zero;
         foreach (var channel in listeners)
             if (channel && channel.actor && channel.actor.NetworkPlayer != null)
@@ -436,8 +546,7 @@ internal sealed class StormChannel : MonoBehaviour
         if (!health || health.Health <= 1f) return false;
         Vector3 feet = player.RealFeetPosition, head = feet + Vector3.up * 1.7f;
         if (WeatherRegions.IsExcluded(Alta.Chunks.LocationChunkHelper.GetBestContaining(feet))) return false;
-        return !(Physics.Raycast(head + Vector3.up * 120f, Vector3.down, out var roof, 119.4f,
-            Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) && !roof.rigidbody);
+        return !StormSound.HasRoof(head);
     }
 
     static void Hit(PendingHit hit)

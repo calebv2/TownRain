@@ -7,7 +7,9 @@ internal sealed class WeatherPlayback : IDisposable
 {
     const int SamplesPerBuffer = 1024;
     const int SampleRate = 22050;
-    const float RoofRainGain = .8f; // recorded tile-roof rain under the synthesized roof patter
+    // Under a roof the CC0 tile-roof recording leads and the synthesized patter only adds a little texture.
+    // Both beds have the same loudness, so the total stays about where it was (1.0 and 0.8 before).
+    const float RoofRainGain = 1.2f, RoofPatterGain = .3f;
 #if !QUEST
     const uint Done = 1;
 #endif
@@ -206,7 +208,7 @@ internal sealed class WeatherPlayback : IDisposable
         int t = effectAt[Thunder], c = effectAt[Crackle], k = effectAt[Crack];
         for (int i = 0; i < mixed.Length; i++)
         {
-            float value = rain[r++] * outside + roof[s++] * shelter + roofRain[u++] * roofRainVolume;
+            float value = rain[r++] * outside + roof[s++] * shelter * RoofPatterGain +roofRain[u++] * roofRainVolume;
             if (t < thunder.Length) value += thunder[t++] * thunderVolume;
             if (c < crackle.Length) value += crackle[c++] * crackleVolume;
             if (k < crack.Length) value += crack[k++] * crackVolume;

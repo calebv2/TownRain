@@ -40,6 +40,23 @@ internal sealed class StormSound
         underCover = 0;
     }
 
+    // Shelter test shared by the roof sound and the server's lightning. Cast downward from above so the
+    // local avatar at the ray origin is not hit. Static scenery counts as a roof, and so do placed building
+    // pieces, which sit on kinematic bodies. Loose and carried objects do not, and a kinematic body must be
+    // a metre above the head so raised hands and held tools never count.
+    internal static bool HasRoof(Vector3 head)
+    {
+        var hits = Physics.RaycastAll(head + Vector3.up * 120f, Vector3.down, 119.4f,
+            Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+        for (int i = 0; i < hits.Length; i++)
+        {
+            var hit = hits[i];
+            var body = hit.rigidbody;
+            if (!body || (body.isKinematic && hit.point.y > head.y + 1f)) return true;
+        }
+        return false;
+    }
+
     // Fallback for servers without the lightning protocol: every client derives the same strikes.
     internal static Vector3 StrikePoint(Vector3 anchor,int generation,int strike)
     {
@@ -84,10 +101,7 @@ internal sealed class StormSound
         if(now>=nextProbe)
         {
             nextProbe=now+0.24f;
-            RaycastHit hit;
-            // Cast downward from above to avoid hitting the local avatar at the ray origin.
-            covered=Physics.Raycast(head+Vector3.up*120,Vector3.down,out hit,119.4f,
-                Physics.DefaultRaycastLayers,QueryTriggerInteraction.Ignore) && !hit.rigidbody;
+            covered=HasRoof(head);
         }
         underCover=Mathf.MoveTowards(underCover,covered?1:0,Time.unscaledDeltaTime*1.8f);
         float wet=Mathf.Clamp01((age-buildup)/2f)*strength;
