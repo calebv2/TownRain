@@ -22,10 +22,10 @@ using WeatherParticle = UnityEngine.ParticleSystem.EmitParams;
 using Object = UnityEngine.Object;
 
 #if QUEST
-[assembly: MelonInfo(typeof(TownRainTest), "TownRain Quest", "1.11.3", "Town Rain Test")]
+[assembly: MelonInfo(typeof(TownRainTest), "TownRain Quest", "1.12.3", "Town Rain Test")]
 [assembly: MelonGame("Alta", "Att_Quest")]
 #else
-[assembly: MelonInfo(typeof(TownRainTest), "TownRain", "1.11.3", "TownRain")]
+[assembly: MelonInfo(typeof(TownRainTest), "TownRain", "1.12.3", "TownRain")]
 [assembly: MelonGame("Alta", "A Township Tale")]
 #endif
 
@@ -81,7 +81,12 @@ public sealed partial class TownRainTest : MelonMod
     bool sharedRain;
     StormSound sound;
     MelonPreferences_Entry<float> flash, rainVolume, snowBrightness;
-    MelonPreferences_Entry<bool> gpuSnowfall;
+    MelonPreferences_Entry<bool> gpuSnowfall, wetSurfaces;
+#if !QUEST
+    WetWorld wetWorld;
+    Camera wetView;
+    float wetRain, nextWetView;
+#endif
     Vector3 strikeAnchor;
     int pattern;
     StormPattern stormPattern;
@@ -96,9 +101,12 @@ public sealed partial class TownRainTest : MelonMod
     Mesh nativeSnowflakes;
     Camera weatherView;
 #if QUEST
-    Camera.CameraCallback skyCallback;
+    Camera.CameraCallback skyCallback, skyDoneCallback;
 #endif
+    // Set while another camera (spectator, reflection probe) renders with the sky renderers hidden.
+    bool skyHidden;
     Transform clouds, stormShell;
+    MeshRenderer cloudRenderer, stormRenderer;
     Material stormMaterial;
     Light daylight;
     float cloudBuildSeconds;
@@ -120,7 +128,7 @@ public sealed partial class TownRainTest : MelonMod
         {
             StormHost.Initialize();
             HarmonyInstance.PatchAll(typeof(TownRainTest).Assembly);
-            LoggerInstance.Msg("TownRain 1.11.3 initialized as a dedicated weather server.");
+            LoggerInstance.Msg("TownRain 1.12.3 initialized as a dedicated weather server.");
             return;
         }
 #endif
@@ -147,19 +155,27 @@ public sealed partial class TownRainTest : MelonMod
             description: "Brightness of falling and settled snow, from 0.3 (dim) to 1.5. 1 is the default.");
         gpuSnowfall = preferences.CreateEntry("GpuSnowfall", true,
             description: "Draw falling snow on the graphics card. Set to false to use the older particle snow.");
+        wetSurfaces = preferences.CreateEntry("WetSurfaces", true,
+            description: "Darken exposed ground, roofs and rocks while they are wet, and let trees and eaves drip after rain.");
+#if !QUEST
+        wetWorld = new WetWorld(weatherShader, LoggerInstance);
+#endif
         rainVolume = preferences.CreateEntry("RainAmbienceVolume", 0.16f,
             description: "Rain and roof patter volume from 0 (muted) to 1 (full).");
         #if QUEST
         skyCallback = (Camera.CameraCallback)new Action<Camera>(PrepareSky);
         Camera.onPreCull += skyCallback;
+        skyDoneCallback = (Camera.CameraCallback)new Action<Camera>(SkyCameraDone);
+        Camera.onPostRender += skyDoneCallback;
         #else
         Camera.onPreCull += PrepareSky;
+        Camera.onPostRender += SkyCameraDone;
         Camera.onPostRender += StereoKeyword.AfterCamera;
         #endif
 #if QUEST
-        LoggerInstance.Msg("TownRain Quest 1.11.3 initialized. Waiting for server weather.");
+        LoggerInstance.Msg("TownRain Quest 1.12.3 initialized. Waiting for server weather.");
 #else
-        LoggerInstance.Msg("TownRain 1.11.3 initialized as a weather client. Waiting for server weather.");
+        LoggerInstance.Msg("TownRain 1.12.3 initialized as a weather client. Waiting for server weather.");
 #endif
     }
 
@@ -264,6 +280,9 @@ public sealed partial class TownRainTest : MelonMod
         float cold = shared && shared.connected ? shared.Cold : 0f;
         UpdatePondIce(cold);
         UpdateSurfaceResidue();
+#if !QUEST
+        UpdateWetWorld();
+#endif
         if (weatherSheltered || !root || !shared || !shared.active) return;
         float age = Time.unscaledTime - stormStart;
         recession = Mathf.Clamp01((shared.Duration-age)/shared.clearingSeconds);
@@ -306,6 +325,9 @@ public sealed partial class TownRainTest : MelonMod
         float timeLeft = shared.Duration - age;
         float emissionFade = Mathf.Clamp01((timeLeft - Height / speed) /
             Mathf.Max(1f, shared.clearingSeconds - Height / speed));
+#if !QUEST
+        if (!snow) wetRain = intensity * emissionFade;
+#endif
         dropBudget += rate * emissionFade * dt;
         float gust = stormPattern.GustAt(precipitationAge) * recession * (snow ? 0.7f : 1f);
         int n = (int)dropBudget;
@@ -466,8 +488,16 @@ public sealed partial class TownRainTest : MelonMod
 #if !QUEST
         StereoKeyword.BeforeCamera(camera);
 #endif
-        if (!clouds || camera.cameraType != CameraType.Game) return;
-        if (camera != weatherView && !camera.stereoEnabled) return;
+        if (!clouds) return;
+        // The sky, haze and storm darkening follow the player's view. Any other camera (spectator, UI,
+        // reflection) would see them from outside, so they are hidden while it renders.
+        // They are shown again as soon as that camera finishes: reflection probes can render in the middle of
+        // the headset camera's culling, and leaving the renderers off made the storm darkening and clouds
+        // vanish whenever the player looked toward a probe.
+        bool ours = camera.cameraType == CameraType.Game && (camera == weatherView || camera.stereoEnabled);
+        ShowSky(ours);
+        skyHidden = !ours;
+        if (!ours) return;
         clouds.position = camera.transform.position;
         clouds.rotation = Quaternion.Euler(0, Time.time * 0.18f, 0);
         clouds.localScale = Vector3.one * Mathf.Clamp(camera.farClipPlane * 0.4f, 1f, 100f);
@@ -486,27 +516,25 @@ public sealed partial class TownRainTest : MelonMod
         }
     }
 
+    void ShowSky(bool show)
+    {
+        if (cloudRenderer) cloudRenderer.enabled = show;
+        if (stormRenderer) stormRenderer.enabled = show;
+        if (hazeRenderer) hazeRenderer.enabled = show && hazeWanted;
+    }
+
+    void SkyCameraDone(Camera camera)
+    {
+        if (!skyHidden) return;
+        skyHidden = false;
+        ShowSky(true);
+    }
+
     void CreateStormLighting(Camera view)
     {
-        var go = new GameObject("Rainstorm daylight");
-        go.layer = root.layer;
-        stormShell = go.transform;
-        stormShell.SetParent(root.transform, false);
-        var v = new[] { Vector3.up, Vector3.down, Vector3.left, Vector3.forward, Vector3.right, Vector3.back };
-        var t = new[] { 0,2,3, 0,3,4, 0,4,5, 0,5,2, 1,3,2, 1,4,3, 1,5,4, 1,2,5 };
-        var white = new Color[v.Length];
-        for (int i = 0; i < white.Length; i++) white[i] = Color.white;
-        go.AddComponent<MeshFilter>().sharedMesh = MeshData(v, white, t);
+        // No storm overlay is drawn any more: the shape that followed the player looked wrong in VR.
+        // The material only carries the storm state that the clouds, snow and haze read.
         stormMaterial = new Material(material);
-        stormMaterial.SetFloat("_Storm", 1);
-        stormMaterial.SetColor("_Tint", Color.clear);
-        // Apply to opaque scenery and the overcast sky, before rain and transparent effects.
-        stormMaterial.renderQueue = 2995;
-        var renderer = go.AddComponent<MeshRenderer>();
-        renderer.allowOcclusionWhenDynamic = false;
-        renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-        renderer.receiveShadows = false;
-        renderer.sharedMaterial = stormMaterial;
         stormStart = Time.unscaledTime;
         nextLightLookup = 0;
         stormStrength = 0;
@@ -553,9 +581,7 @@ public sealed partial class TownRainTest : MelonMod
         stormMaterial.SetColor("_Tint", new Color(0.008f, 0.014f, 0.025f, stormStrength * (1 - 0.52f * (sound?.Flash ?? 0))));
         if (snow)
         {
-            // GPU flakes draw after the storm overlay, so darken them by the same amount as the scenery behind them.
-            // Only half the overlay's darkening: fully darkened grey flakes disappeared against the overcast sky.
-            var flakes = SnowLight.Flakes(day) * (1f - 0.5f * stormStrength) * 0.9f * SnowBrightness;
+            var flakes = SnowLight.Flakes(day) * 0.9f * SnowBrightness;
             snowTint = new Color(flakes.r, flakes.g, flakes.b, 1f);
         }
     }
@@ -855,6 +881,7 @@ public sealed partial class TownRainTest : MelonMod
         var renderer = go.AddComponent<MeshRenderer>();
         renderer.allowOcclusionWhenDynamic = false;
         renderer.sharedMaterial = cloudMaterial;
+        cloudRenderer = renderer;
     }
 
     Mesh DropMesh()
@@ -912,10 +939,17 @@ public sealed partial class TownRainTest : MelonMod
         if (!keepSound) sound?.End();
         HouseSkyWeather.SetWeather(0, false);
         if (leaveResidue) RetireSurfaceCover();
+#if !QUEST
+        if (leaveResidue && !snow && field != null && wetWorld != null)
+        {
+            wetWorld.ClearEaves();
+            foreach (var eave in field.Eaves) wetWorld.AddEave(eave.Edge, eave.Ground, eave.Normal);
+        }
+#endif
         ResetRainExtras();
         if (root) { root.SetActive(false); Object.Destroy(root); }
         if (stormMaterial) Object.Destroy(stormMaterial);
-        stormShell = null; stormMaterial = null; daylight = null;
+        stormShell = null; stormMaterial = null; daylight = null; cloudRenderer = null; stormRenderer = null;
         if (material) Object.Destroy(material);
         if (cloudMaterial) Object.Destroy(cloudMaterial);
         if (flakeMaterial) Object.Destroy(flakeMaterial);
@@ -944,6 +978,7 @@ public sealed partial class TownRainTest : MelonMod
     {
 #if QUEST
         Camera.onPreCull -= skyCallback;
+        Camera.onPostRender -= skyDoneCallback;
 #else
         if (IsDedicatedHost)
         {
@@ -952,6 +987,7 @@ public sealed partial class TownRainTest : MelonMod
             return;
         }
         Camera.onPreCull -= PrepareSky;
+        Camera.onPostRender -= SkyCameraDone;
         Camera.onPostRender -= StereoKeyword.AfterCamera;
         StereoKeyword.Reset();
 #endif

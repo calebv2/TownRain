@@ -21,6 +21,7 @@ public sealed partial class TownRainTest
     float hazeFar = HazeFar;
     Transform hazeRings;
     MeshRenderer hazeRenderer;
+    bool hazeWanted;
     Material hazeMaterial;
     Texture2D hazeTexture;
     float hazeLight = 1f;
@@ -235,7 +236,8 @@ public sealed partial class TownRainTest
             float haze = Mathf.SmoothStep(0, 1, (ahead + 4f) / 14f) * recession * Mathf.Lerp(0.55f, 1f, Mathf.Clamp01(intensity));
             float light = hazeLight * (1f + 0.8f * (sound?.Flash ?? 0f));
             hazeMaterial.SetColor("_Tint", new Color(light, light, light, haze));
-            hazeRenderer.enabled = haze > 0.005f;
+            hazeWanted = haze > 0.005f;
+            hazeRenderer.enabled = hazeWanted;
         }
     }
 
@@ -450,17 +452,44 @@ public sealed partial class TownRainTest
 
     void ClearSurfaceResidue()
     {
+#if !QUEST
+        wetWorld?.Dispose();
+#endif
         foreach (var item in residue) item.Destroy();
         residue.Clear();
         meltingSnow?.Destroy(); meltingSnow = null;
     }
+
+#if !QUEST
+    bool wetWorldOff;
+
+    void UpdateWetWorld()
+    {
+        if (wetWorld == null) return;
+        if (wetSurfaces != null && !wetSurfaces.Value)
+        {
+            if (!wetWorldOff) wetWorld.Dispose();
+            wetWorldOff = true;
+            return;
+        }
+        wetWorldOff = false;
+        if (Time.unscaledTime >= nextWetView || !wetView || !wetView.isActiveAndEnabled)
+        {
+            wetView = weatherView && weatherView.isActiveAndEnabled ? weatherView : FindView();
+            nextWetView = Time.unscaledTime + 2f;
+        }
+        bool snowing = root && snow && shared && shared.active;
+        wetWorld.Update(wetView, wetRain, snowing, weatherSheltered, !snowing);
+        wetRain = 0f;
+    }
+#endif
 
     void ResetRainExtras()
     {
         if (curtainMaterial) Object.Destroy(curtainMaterial);
         if (hazeMaterial) Object.Destroy(hazeMaterial);
         if (hazeTexture) Object.Destroy(hazeTexture);
-        hazeMaterial = null; hazeTexture = null; hazeRings = null; hazeRenderer = null;
+        hazeMaterial = null; hazeTexture = null; hazeRings = null; hazeRenderer = null; hazeWanted = false;
         snowProjection?.Destroy(); snowProjection = null;
         curtain = null; curtainMaterial = null;
         runoffArrivals.Clear();
