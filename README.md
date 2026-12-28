@@ -8,7 +8,7 @@ Rain includes thunder, roof runoff, ground splashes, and puddles that dry over t
 
 ### Windows PCVR and dedicated server
 
-1. Download [TownRain.dll](https://github.com/calebv2/TownRain/releases/download/v1.12.11/TownRain.dll).
+1. Download [TownRain.dll](https://github.com/calebv2/TownRain/releases/download/v1.12.12/TownRain.dll).
 2. Put the same DLL in the `Mods` folder of the MelonLoader-enabled dedicated server and each MelonLoader-enabled PCVR client.
 3. If upgrading, remove `TownRainTest.dll` from the client and `TownRainServer.dll` from the server.
 4. Restart the server and clients. TownRain detects its role automatically.
@@ -17,14 +17,15 @@ The server schedules the storms. Players install the mod on their clients to see
 
 ### Standalone Quest
 
-Put [TownRain.Quest.dll](https://github.com/calebv2/TownRain/releases/download/v1.12.11/TownRain.Quest.dll) in the `Mods` folder of an existing LemonLoader-enabled Quest installation, and remove any older TownRain DLL there (some mod packs name it `TownRain.dll`). Restart the game and join a server running TownRain. The Quest version is a client only and shows the same storms as PC.
+Put [TownRain.Quest.dll](https://github.com/calebv2/TownRain/releases/download/v1.12.12/TownRain.Quest.dll) in the `Mods` folder of an existing LemonLoader-enabled Quest installation, and remove any older TownRain DLL there (some mod packs name it `TownRain.dll`). Restart the game and join a server running TownRain. The Quest version is a client only and shows the same storms as PC.
 
-## What is in 1.12.11
+## What is in 1.12.12
 
 - **Rain** falls out to 136 m on PC and 72 m on Quest, starts above rooftops, and stays in place while you walk instead of following you.
 - **Storm sky** recolours the game's own outdoor sky and dims the sun, so no cloud dome or dark overlay surrounds the player during rain.
 - **Wet world** darkens exposed ground, roofs and rocks, and trees and eaves drip after the rain. This is on by default on PC and off by default on Quest, where it costs frame rate.
 - **Roof sound** uses a recording of rain on roof tiles and also works under player-built roofs.
+- **Snow peak**: the Winter Town summit keeps its own snowfall, so TownRain storms stop there. PC 1.12.12 fixes this; Quest 1.12.11 already had it.
 - **Forecast** lists the next three storms on the server, through `townweather forecast` and `UserData/TownRain/forecast.json`.
 
 ## Winter encounters preview
@@ -85,7 +86,7 @@ Clients can adjust `RainAmbienceVolume` (default `0.16`, range `0` to `1`), `Clo
 
 ## Build from source
 
-`src/` is the PC and dedicated server mod. `quest/` is the standalone Quest client, a separate port of the same version. `unity/` holds the shaders and the storm cloud generator that both use.
+`src/` is the PC and dedicated server mod. `quest/` is the standalone Quest client, a separate port, currently at 1.12.11. `unity/` holds the shaders and the storm cloud generator that both use.
 
 Use Unity **2020.3.23f1**, Python 3 with NumPy, and PowerShell. From the repository root, set the paths to your Windows game installation and Unity editor.
 

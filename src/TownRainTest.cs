@@ -8,7 +8,7 @@ using WeatherParticle = UnityEngine.ParticleSystem.EmitParams;
 
 using Object = UnityEngine.Object;
 
-[assembly: MelonInfo(typeof(TownRainTest), "TownRain", "1.12.11", "TownRain")]
+[assembly: MelonInfo(typeof(TownRainTest), "TownRain", "1.12.12", "TownRain")]
 [assembly: MelonGame("Alta", "A Township Tale")]
 
 public sealed partial class TownRainTest : MelonMod
@@ -98,7 +98,7 @@ public sealed partial class TownRainTest : MelonMod
         {
             StormHost.Initialize();
             HarmonyInstance.PatchAll(typeof(TownRainTest).Assembly);
-            LoggerInstance.Msg("TownRain 1.12.11 initialized as a dedicated weather server.");
+            LoggerInstance.Msg("TownRain 1.12.12 initialized as a dedicated weather server.");
             return;
         }
         using (var stream = typeof(TownRainTest).Assembly.GetManifestResourceStream("TownRain.StereoShader"))
@@ -132,7 +132,7 @@ public sealed partial class TownRainTest : MelonMod
         Camera.onPreCull += PrepareSky;
         Camera.onPostRender += SkyCameraDone;
         Camera.onPostRender += StereoKeyword.AfterCamera;
-        LoggerInstance.Msg("TownRain 1.12.11 initialized as a weather client. Waiting for server weather.");
+        LoggerInstance.Msg("TownRain 1.12.12 initialized as a weather client. Waiting for server weather.");
     }
 
     public override void OnLateInitializeMelon()
@@ -174,11 +174,11 @@ public sealed partial class TownRainTest : MelonMod
         var player = PlayerController.Current as PlayerCharacter;
         Vector3 position = player && player.Head ? player.RealFeetPosition + Vector3.up * 0.4f : view.transform.position;
         var occupied = player ? player.Entity?.Chunk as LocationChunk : null;
-        bool sheltered = weatherRegions.UpdateRegions(position, occupied);
+        bool sheltered = weatherRegions.Update(position, occupied);
         if (sheltered != weatherSheltered)
         {
             weatherSheltered = sheltered;
-            LoggerInstance.Msg(sheltered ? "Weather suppressed in mines or combat trials." : "Outdoor weather view restored.");
+            LoggerInstance.Msg(sheltered ? "Weather suppressed in mines, combat trials or on the snow peak." : "Outdoor weather view restored.");
         }
         if (weatherSheltered)
         {

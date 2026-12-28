@@ -40,7 +40,7 @@ internal sealed class WeatherRegions
         return UpdateRegions(position, occupied) | OnSnowPeak(position);
     }
 
-    internal bool UpdateRegions(Vector3 position, LocationChunk occupied)
+    bool UpdateRegions(Vector3 position, LocationChunk occupied)
     {
         if (Time.unscaledTime >= refreshAt || (position - lastPosition).sqrMagnitude > 24f * 24f)
         {
