@@ -2,12 +2,7 @@ using System.Collections.Generic;
 using HarmonyLib;
 using UnityEngine;
 using UnityEngine.Rendering;
-#if QUEST
-using Il2Cpp;
-using Il2CppAlta.Character;
-#else
 using Alta.Character;
-#endif
 using Object = UnityEngine.Object;
 
 public sealed partial class TownRainTest
@@ -43,11 +38,7 @@ public sealed partial class TownRainTest
     {
         get
         {
-#if QUEST
-            return false;
-#else
             return IsDedicatedHost;
-#endif
         }
     }
     Vector3 lastPondSearch;
@@ -115,10 +106,8 @@ public sealed partial class TownRainTest
         if (Time.unscaledTime >= nextPondSearch || (view && (view.transform.position-lastPondSearch).sqrMagnitude > 35f*35f))
         {
             observers.Clear();
-#if !QUEST
             if (PhysicsOnly) StormChannel.CollectIceObservers(observers);
             else
-#endif
                 observers.Add(view.transform.position);
             nextPondSearch = Time.unscaledTime + 8f;
             if (view) lastPondSearch = view.transform.position;
@@ -341,11 +330,7 @@ internal static class IceMotion
     static void Prefix(SmoothLocomotion __instance, ref Vector3 __0, bool __1)
     {
         if (!__1 || Owner==null) return;
-#if QUEST
-        var player=PlayerController.Current?.TryCast<PlayerCharacter>();
-#else
         var player=PlayerController.Current as PlayerCharacter;
-#endif
         if (!player || !player.IsLocalPlayer || player.SmoothLocomotion!=__instance) return;
         var feet=__instance.Position;
         if (!player.IsAlive || player.IsDowned || !Owner.StandingOnIce(feet))

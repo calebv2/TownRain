@@ -1,4 +1,3 @@
-#if !QUEST
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.XR;
@@ -54,4 +53,3 @@ internal static class StereoKeyword
         else Shader.DisableKeyword(Keyword);
     }
 }
-#endif

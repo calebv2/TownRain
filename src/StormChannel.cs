@@ -1,37 +1,15 @@
 using System;
-#if QUEST
-using Il2Cpp;
-#endif
 using System.Collections.Generic;
-#if QUEST
-using Il2CppAlta.Character;
-#else
 using Alta.Character;
-#endif
-#if QUEST
-using Il2CppAlta.Networking;
-#else
 using Alta.Networking;
-#endif
-#if QUEST
-using Il2CppAlta.Networking.Scripts.Player;
-#else
 using Alta.Networking.Scripts.Player;
-#endif
-#if QUEST
-using Il2CppAlta.Serialization;
-#else
 using Alta.Serialization;
-#endif
 using HarmonyLib;
 using MelonLoader;
 using UnityEngine;
-#if !QUEST
 using Alta.Console;
-#endif
 
 [assembly: HarmonyDontPatchAll]
-#if !QUEST
 internal static class StormHost
 {
     internal static void Initialize()
@@ -123,13 +101,8 @@ internal sealed class WeatherRange
         return random.Next(low, high + 1);
     }
 }
-#endif
 
-#if QUEST
-internal sealed class StormChannel
-#else
 internal sealed class StormChannel : MonoBehaviour
-#endif
 {
     const EntityMessageType Wire = (EntityMessageType)242;
     const EntityMessageType IceWire = (EntityMessageType)243;
@@ -166,16 +139,6 @@ internal sealed class StormChannel : MonoBehaviour
     internal void Bind(PlayerCharacter player)
     {
         actor = player;
-#if QUEST
-        receiver = (SerializeMethod)new System.Action<IPlayer, Stream>(ReceiveClient);
-        iceReceiver = (SerializeMethod)new System.Action<IPlayer, Stream>(ReceiveIceClient);
-        lightningReceiver = (SerializeMethod)new System.Action<IPlayer, Stream>(ReceiveLightningClient);
-        strikeReceiver = (SerializeMethod)new System.Action<IPlayer, Stream>(ReceiveStrike);
-        actor.Entity.MessageHandler.SetHandler(IceWire, iceReceiver);
-        actor.Entity.MessageHandler.SetHandler(Wire, receiver);
-        actor.Entity.MessageHandler.SetHandler(LightningWire, lightningReceiver);
-        actor.Entity.MessageHandler.SetHandler(StrikeWire, strikeReceiver);
-#else
         if (TownRainTest.IsDedicatedHost)
         {
             actor.Entity.MessageHandler.SetHandler(Wire, ReceiveHost);
@@ -189,10 +152,8 @@ internal sealed class StormChannel : MonoBehaviour
             actor.Entity.MessageHandler.SetHandler(LightningWire, ReceiveLightningClient);
             actor.Entity.MessageHandler.SetHandler(StrikeWire, ReceiveStrike);
         }
-#endif
     }
 
-#if !QUEST
     static readonly HashSet<StormChannel> listeners = new HashSet<StormChannel>();
     static readonly System.Random schedule = new System.Random();
     static int hostGeneration = schedule.Next(1, 65000);
@@ -565,7 +526,6 @@ internal sealed class StormChannel : MonoBehaviour
         health.ReceiveDamage(damage, 0f, LightningDamage);
         MelonLogger.Msg("Lightning struck " + player.name + " for " + damage.ToString("F1") + " damage.");
     }
-#endif
 
     internal int buildupSeconds, steadySeconds, clearingSeconds;
     internal int Duration => buildupSeconds + steadySeconds + clearingSeconds;
@@ -577,57 +537,24 @@ internal sealed class StormChannel : MonoBehaviour
     internal float startTime;
     float nextHello;
     int probes;
-#if QUEST
-    static readonly SerializeMethod Empty = (SerializeMethod)new System.Action<IPlayer, Stream>((_, stream) => {});
-    SerializeMethod receiver, iceReceiver, lightningReceiver, strikeReceiver;
-    internal static StormChannel Local { get; private set; }
-    public static implicit operator bool(StormChannel value) => value != null;
-
-    internal static void PollLocal()
-    {
-        var player = PlayerController.Current?.TryCast<PlayerCharacter>();
-        if (!player || !player.IsLocalPlayer || player.Entity == null || !player.Entity.IsSendingMessages)
-        {
-            Local = null;
-            return;
-        }
-        if (Local == null || Local.actor.Pointer != player.Pointer)
-        {
-            Local = new StormChannel();
-            Local.Bind(player);
-        }
-        Local.Update();
-    }
-#else
     internal static StormChannel Local => PlayerController.Current ? PlayerController.Current.GetComponent<StormChannel>() : null;
-#endif
     void Update()
     {
-#if !QUEST
         if (TownRainTest.IsDedicatedHost) return;
-#endif
         if (!actor || !actor.IsLocalPlayer || !actor.Entity.IsSendingMessages || NetworkSceneManager.IsServer ||
             Time.realtimeSinceStartup<nextHello) return;
         EntityMessageType wire;
         if (connected) wire = lightningProtocol ? LightningWire : iceProtocol ? IceWire : Wire;
         else wire = probes % 3 == 0 ? LightningWire : probes % 3 == 1 ? IceWire : Wire;
         nextHello=Time.realtimeSinceStartup+(connected?8f:(++probes<=3?2f:60f));
-#if QUEST
-        InternalMessage.SendToServer(actor.Entity.Cast<INetworkEntity>(), wire, Empty, NetworkEntity.SyncChannel);
-#else
         InternalMessage.SendToServer(actor.Entity, wire, (_,stream)=>{}, NetworkEntity.SyncChannel);
-#endif
     }
     void ReceiveLightningClient(IPlayer sender, Stream stream) => ReadWeather(sender,stream,true,true);
     void ReceiveIceClient(IPlayer sender, Stream stream) => ReadWeather(sender,stream,true,false);
     void ReceiveClient(IPlayer sender, Stream stream) => ReadWeather(sender,stream,false,false);
     bool ReadingOnClient(Stream stream)
     {
-#if QUEST
-        return stream.IsReading && !NetworkSceneManager.IsServer && actor && actor.IsLocalPlayer;
-#else
         return stream.IsReadingOnRemoteClient() && actor.IsLocalPlayer;
-#endif
     }
     void ReceiveStrike(IPlayer sender, Stream stream)
     {
@@ -670,7 +597,6 @@ internal sealed class StormChannel : MonoBehaviour
         s.SerializeInteger(ref fade, 0, MaxStormSeconds);
     }
 }
-#if !QUEST
 [HarmonyPatch(typeof(PlayerController), nameof(PlayerController.Initialize))]
 internal static class StormHooks
 {
@@ -684,4 +610,3 @@ internal static class StormHooks
 }
 
 
-#endif

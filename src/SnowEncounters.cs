@@ -1,4 +1,3 @@
-#if !QUEST
 using System.Collections.Generic;
 using Alta.Chunks;
 using Alta.Networking;
@@ -123,4 +122,3 @@ internal static class SnowEncounters
         return true;
     }
 }
-#endif

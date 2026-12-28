@@ -1,15 +1,7 @@
 using System;
 using System.Collections.Generic;
-#if QUEST
-using Il2CppAlta.Chunks;
-#else
 using Alta.Chunks;
-#endif
-#if QUEST
-using Il2CppAlta.FriendLocation;
-#else
 using Alta.FriendLocation;
-#endif
 using UnityEngine;
 
 internal sealed class WeatherRegions
@@ -40,14 +32,15 @@ internal sealed class WeatherRegions
 
     static bool IsCaveLayer(LocationChunk chunk)
     {
-#if QUEST
-        return chunk.TryCast<CaveLayerChunk>() != null;
-#else
         return chunk is CaveLayerChunk;
-#endif
     }
 
     internal bool Update(Vector3 position, LocationChunk occupied)
+    {
+        return UpdateRegions(position, occupied) | OnSnowPeak(position);
+    }
+
+    internal bool UpdateRegions(Vector3 position, LocationChunk occupied)
     {
         if (Time.unscaledTime >= refreshAt || (position - lastPosition).sqrMagnitude > 24f * 24f)
         {
@@ -55,28 +48,30 @@ internal sealed class WeatherRegions
             lastPosition = position;
             excluded.Clear();
             var scan = new Bounds(position, new Vector3(380f, 220f, 380f));
-#if QUEST
-            var chunks = LocationChunkHelper.GetAllContaining(scan).GetEnumerator();
-            var cursor = chunks.Cast<Il2CppSystem.Collections.IEnumerator>();
-            try
-            {
-                while (cursor.MoveNext())
-                {
-                    var chunk = chunks.Current;
-                    if (IsExcluded(chunk)) excluded.Add(chunk.Bounds);
-                }
-            }
-            finally { chunks.TryCast<Il2CppSystem.IDisposable>()?.Dispose(); }
-#else
             foreach (var chunk in LocationChunkHelper.GetAllContaining(scan))
                 if (IsExcluded(chunk)) excluded.Add(chunk.Bounds);
-#endif
         }
 
         // Position lookup covers teleports before the player entity changes chunks.
         return Contains(position) ||
             IsExcluded(LocationChunkHelper.GetBestContaining(position)) ||
             (IsExcluded(occupied) && occupied.Bounds.Contains(position));
+    }
+
+    // The Winter Town add-on builds a snowy summit village with its own snowfall,
+    // so rain (and its sound and wet surfaces) never shows up there.
+    static GameObject snowPeak;
+    static float snowPeakCheckAt;
+
+    internal static bool OnSnowPeak(Vector3 position)
+    {
+        if (position.y < 700f || position.x < -1450f || position.x > -1050f || position.z < 760f || position.z > 1150f) return false;
+        if (!snowPeak && Time.unscaledTime >= snowPeakCheckAt)
+        {
+            snowPeakCheckAt = Time.unscaledTime + 10f;
+            snowPeak = GameObject.Find("Winter Town - summit village");
+        }
+        return snowPeak;
     }
 
     internal bool Contains(Vector3 position)

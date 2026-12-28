@@ -1,9 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
-#if !QUEST
 using WeatherParticle = UnityEngine.ParticleSystem.EmitParams;
-#endif
 using Object = UnityEngine.Object;
 
 public sealed partial class TownRainTest
@@ -13,8 +11,6 @@ public sealed partial class TownRainTest
     static readonly Vector3[] EaveDirections = { Vector3.right, Vector3.left, Vector3.forward, Vector3.back };
     ParticleSystem runoff, leaves;
     float runoffBudget, leafBudget;
-    MeshRenderer curtain;
-    Material curtainMaterial;
     // Two camera-centred cylinders of streaked rain haze carry the storm from the dense field to the horizon.
     // Snow thins visibility much sooner than rain, so its rings start just past the falling flakes.
     const float HazeNear = 95f, HazeFar = 320f, SnowHazeNear = 38f, SnowHazeFar = 150f;
@@ -83,8 +79,8 @@ public sealed partial class TownRainTest
         Vector3 wind = WindDirection() * (snow ? 0.66f : GustSpeed);
         if (source.WindPaths[lane] == 0)
         {
-            Vector3 end = source.Lanes[lane] + Vector3.up * 0.15f;
-            Vector3 path = Vector3.up * Height - wind * (Height / (snow ? SnowSpeed : Speed));
+            Vector3 end = source.Lanes[lane] + Vector3.up * RainWindTip(0.15f, snow);
+            Vector3 path = Vector3.up * RainWindRise(Height, snow) - wind * (Height / (snow ? SnowSpeed : Speed));
             Vector3 start = end + path;
             bool blocked = Physics.Raycast(start, -path.normalized, path.magnitude, Solids, QueryTriggerInteraction.Ignore)
                 || Physics.Raycast(end, path.normalized, path.magnitude, Solids, QueryTriggerInteraction.Ignore);
@@ -102,44 +98,11 @@ public sealed partial class TownRainTest
             new[] { 0,1,3, 1,2,3 });
         leaves = MakeParticles("Gust leaves", shape, 48);
         ConfigureImpact(leaves);
-#if !QUEST
         var rotation = leaves.rotationOverLifetime;
         rotation.enabled = true;
         rotation.separateAxes = true;
         rotation.x = 3.7f;
         rotation.z = 2.2f;
-#endif
-
-        var curtainObject = new GameObject("Distant rain curtain");
-        curtainObject.layer = root.layer;
-        curtainObject.transform.SetParent(root.transform, false);
-        var verts = new List<Vector3>();
-        var tint = new List<Color>();
-        var indices = new List<int>();
-        for (int sheet = 0; sheet < 3; sheet++)
-        {
-            float skew = (sheet - 1) * 0.34f;
-            int first = verts.Count;
-            for (int row = 0; row < 4; row++)
-            for (int col = 0; col < 11; col++)
-            {
-                float x = (col - 5) * 16f, y = (row - 1) * 27f;
-                verts.Add(new Vector3(x, y, sheet * 12f + x * skew));
-                float edge = Mathf.Sin(col * Mathf.PI / 10f);
-                float band = 0.65f + 0.35f * Mathf.PerlinNoise(col * 0.77f, sheet + 2f);
-                tint.Add(new Color(0.36f,0.43f,0.50f, (row == 0 || row == 3) ? 0 : edge * band * 0.22f));
-                if (row == 0 || col == 0) continue;
-                int i = first + row * 11 + col;
-                indices.AddRange(new[] {i-12,i-11,i-1, i-1,i-11,i});
-            }
-        }
-        curtainObject.AddComponent<MeshFilter>().sharedMesh = MeshData(verts.ToArray(), tint.ToArray(), indices.ToArray());
-        curtain = curtainObject.AddComponent<MeshRenderer>();
-        curtain.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-        curtainMaterial = new Material(material) { renderQueue = 2993 };
-        curtain.sharedMaterial = curtainMaterial;
-        curtain.enabled = false;
-        CreateHaze();
     }
 
     void CreateHaze(bool snowy = false)
@@ -227,10 +190,9 @@ public sealed partial class TownRainTest
         hazeRenderer = renderer;
     }
 
-    void UpdateRainCurtain(float age, float intensity)
+    void UpdateHaze(float age, float intensity)
     {
         float ahead = age - cloudBuildSeconds;
-        if (curtain) UpdateCurtainBand(age, ahead, intensity);
         if (hazeMaterial)
         {
             float haze = Mathf.SmoothStep(0, 1, (ahead + 4f) / 14f) * recession * Mathf.Lerp(0.55f, 1f, Mathf.Clamp01(intensity));
@@ -239,20 +201,6 @@ public sealed partial class TownRainTest
             hazeWanted = haze > 0.005f;
             hazeRenderer.enabled = hazeWanted;
         }
-    }
-
-    void UpdateCurtainBand(float age, float ahead, float intensity)
-    {
-        float opacity = Mathf.SmoothStep(0, 1, (age / cloudBuildSeconds - 0.52f) * 3f) * recession;
-        // The band crosses the valley once, then disperses after the opening downpour.
-        opacity *= 1f - Mathf.SmoothStep(0f, 1f, (ahead - 38f) / 36f);
-        Vector3 wind = WindDirection();
-        Vector3 position = strikeAnchor + Vector3.up * 29f + wind * Mathf.Lerp(-280f, 125f, Mathf.Clamp01((ahead + cloudBuildSeconds) / (cloudBuildSeconds + 68f)));
-        curtain.transform.SetPositionAndRotation(position, Quaternion.LookRotation(wind, Vector3.up));
-        float distance = (position - weatherView.transform.position).magnitude;
-        opacity *= Mathf.SmoothStep(0, 1, Mathf.InverseLerp(45f, 100f, distance));
-        curtainMaterial.SetColor("_Tint", new Color(1,1,1, opacity * Mathf.Clamp01(intensity)));
-        curtain.enabled = opacity > 0.005f;
     }
 
     void UpdateGpuSnow(float age, float precipitationAge, float intensity)
@@ -452,15 +400,12 @@ public sealed partial class TownRainTest
 
     void ClearSurfaceResidue()
     {
-#if !QUEST
         wetWorld?.Dispose();
-#endif
         foreach (var item in residue) item.Destroy();
         residue.Clear();
         meltingSnow?.Destroy(); meltingSnow = null;
     }
 
-#if !QUEST
     bool wetWorldOff;
 
     void UpdateWetWorld()
@@ -482,16 +427,13 @@ public sealed partial class TownRainTest
         wetWorld.Update(wetView, wetRain, snowing, weatherSheltered, !snowing);
         wetRain = 0f;
     }
-#endif
 
     void ResetRainExtras()
     {
-        if (curtainMaterial) Object.Destroy(curtainMaterial);
         if (hazeMaterial) Object.Destroy(hazeMaterial);
         if (hazeTexture) Object.Destroy(hazeTexture);
         hazeMaterial = null; hazeTexture = null; hazeRings = null; hazeRenderer = null; hazeWanted = false;
         snowProjection?.Destroy(); snowProjection = null;
-        curtain = null; curtainMaterial = null;
         runoffArrivals.Clear();
         runoffBudget = leafBudget = 0;
     }

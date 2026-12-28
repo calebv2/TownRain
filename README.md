@@ -8,16 +8,24 @@ Rain includes thunder, roof runoff, ground splashes, and puddles that dry over t
 
 ### Windows PCVR and dedicated server
 
-1. Download [TownRain.dll](https://github.com/calebv2/TownRain/releases/latest/download/TownRain.dll).
+1. Download [TownRain.dll](https://github.com/calebv2/TownRain/releases/download/v1.12.11/TownRain.dll).
 2. Put the same DLL in the `Mods` folder of the MelonLoader-enabled dedicated server and each MelonLoader-enabled PCVR client.
 3. If upgrading, remove `TownRainTest.dll` from the client and `TownRainServer.dll` from the server.
 4. Restart the server and clients. TownRain detects its role automatically.
 
 The server schedules the storms. Players install the mod on their clients to see and hear the weather. No hotkey is required.
 
-### Standalone Quest preview
+### Standalone Quest
 
-Install [TownRain.Quest.dll](https://github.com/calebv2/TownRain/releases/download/v1.5.3-quest.1/TownRain.Quest.dll) in the `Mods` folder of an existing LemonLoader-enabled Quest installation. Restart the game and join a server running TownRain. The Quest build has been compiled with Android shaders for OpenGL ES 3 and Vulkan. Headset testing is pending.
+Put [TownRain.Quest.dll](https://github.com/calebv2/TownRain/releases/download/v1.12.11/TownRain.Quest.dll) in the `Mods` folder of an existing LemonLoader-enabled Quest installation, and remove any older TownRain DLL there (some mod packs name it `TownRain.dll`). Restart the game and join a server running TownRain. The Quest version is a client only and shows the same storms as PC.
+
+## What is in 1.12.11
+
+- **Rain** falls out to 136 m on PC and 72 m on Quest, starts above rooftops, and stays in place while you walk instead of following you.
+- **Storm sky** recolours the game's own outdoor sky and dims the sun, so no cloud dome or dark overlay surrounds the player during rain.
+- **Wet world** darkens exposed ground, roofs and rocks, and trees and eaves drip after the rain. This is on by default on PC and off by default on Quest, where it costs frame rate.
+- **Roof sound** uses a recording of rain on roof tiles and also works under player-built roofs.
+- **Forecast** lists the next three storms on the server, through `townweather forecast` and `UserData/TownRain/forecast.json`.
 
 ## Winter encounters preview
 
@@ -42,6 +50,7 @@ Run these through the server console or a server command interface with owner pe
 | `townweather status` | Shows the time until the next storm or the current storm's phase and time remaining. |
 | `townweather start rain 10` | Starts cloud buildup for a 10-minute rain storm. Accepts 1–15 minutes. |
 | `townweather start snow 30` | Starts cloud buildup for a 30-minute snow storm. Accepts 1–60 minutes. |
+| `townweather forecast` | Prints the current weather and the next three storms as JSON. |
 | `townweather clear` | Ends the current storm and starts a new clear interval. |
 
 Manual durations include cloud buildup and tapering. To test the install, run `townweather status` and then `townweather start rain 2`. Wait for the cloud buildup before checking for rain.
@@ -72,9 +81,11 @@ During rain the server picks when and where lightning strikes, anywhere from abo
 
 Servers running an older TownRain still show lightning on updated clients, but without targeted strikes.
 
-Clients can adjust `RainAmbienceVolume` (default `0.16`, range `0` to `1`), `CloudFlashStrength` (default `0.45`), `SnowBrightness` (default `1`, range `0.3` to `1.5`, lowers or raises the brightness of falling and settled snow), and `GpuSnowfall` (default `true`; set it to `false` to use the older particle snow if falling snow doesn't show) under `[TownRain]` in their own `UserData/MelonPreferences.cfg`. Restart the client to apply changes.
+Clients can adjust `RainAmbienceVolume` (default `0.16`, range `0` to `1`), `CloudFlashStrength` (default `0.45`), `SnowBrightness` (default `1`, range `0.3` to `1.5`, lowers or raises the brightness of falling and settled snow), `GpuSnowfall` (default `true`; set it to `false` to use the older particle snow if falling snow doesn't show), and `WetSurfaces` (default `true` on PC, `false` on Quest) under `[TownRain]` in their own `UserData/MelonPreferences.cfg`. Restart the client to apply changes.
 
 ## Build from source
+
+`src/` is the PC and dedicated server mod. `quest/` is the standalone Quest client, a separate port of the same version. `unity/` holds the shaders and the storm cloud generator that both use.
 
 Use Unity **2020.3.23f1**, Python 3 with NumPy, and PowerShell. From the repository root, set the paths to your Windows game installation and Unity editor.
 
@@ -92,4 +103,4 @@ The Windows build writes `build/TownRain.dll`. For Quest, install Unity's Androi
 .\tools\Build.ps1 -Target Quest -References 'C:\path\to\Quest references' -UnityEditor $unity
 ```
 
-The Quest build writes `bin/Release/net8.0/TownRain.Quest.dll`.
+The Quest build writes `quest/bin/Release/net8.0/TownRain.dll`. The released Quest DLL also went through a private post-build pass that speeds up vector maths and keeps loaded assets in memory, so a local build runs the same code but is not byte-identical.

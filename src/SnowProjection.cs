@@ -9,11 +9,7 @@ internal sealed class SnowProjection
     readonly int Width;
     readonly bool distant;
     readonly SnowProjection horizon;
-#if QUEST
-    const int Radius = 4, Budget = 72, Fine = 48;
-#else
     const int Radius = 6, Budget = 128, Fine = 64;
-#endif
     const int Coarse = 8;
     readonly Probe probe;
     readonly Material material;

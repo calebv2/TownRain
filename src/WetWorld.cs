@@ -1,4 +1,3 @@
-#if !QUEST
 using System.Collections.Generic;
 using System.Linq;
 using Alta.Woodcutting;
@@ -394,4 +393,3 @@ internal sealed class WetWorld
         wetness = 0f;
     }
 }
-#endif

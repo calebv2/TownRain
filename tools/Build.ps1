@@ -25,7 +25,7 @@ try {
     if ($editor.ExitCode -ne 0) { throw "Unity build failed. See $buildLog." }
     if (Select-String -LiteralPath $buildLog -Pattern 'Shader error in' -Quiet) { throw "Shader compilation failed. See $buildLog." }
     if ($Target -eq 'Quest') {
-        & $Dotnet build TownRain.Quest.csproj -c Release "-p:QuestReferences=$References"
+        & $Dotnet build quest/TownRain.Quest.csproj -c Release "-p:QuestReferences=$References"
         if ($LASTEXITCODE -ne 0) { throw 'Quest compilation failed.' }
         exit 0
     }
@@ -35,7 +35,7 @@ try {
     $compiler = Join-Path (Split-Path -Parent $UnityEditor) 'Data/Tools/Roslyn/csc.exe'
     New-Item -ItemType Directory -Path 'build' -Force | Out-Null
     $argsList = @('/nologo','/target:library','/nostdlib+','/langversion:8','/optimize+','/warnaserror+')
-    $argsList += @('/out:build/TownRain.dll','/resource:build/Windows/stereo-weather,TownRain.StereoShader')
+    $argsList += @('/out:build/TownRain.dll','/resource:build/Windows/stereo-weather,TownRain.StereoShader','/resource:build/Windows/townrain126,TownRain.NativeClouds126')
     foreach ($effect in @('rain-bed','roof-bed','roof-rain','thunder','crackle','crack')) {
         $argsList += "/resource:build/audio/$effect.pcm,$effect"
     }

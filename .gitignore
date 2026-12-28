@@ -9,3 +9,8 @@
 /unity/ProjectSettings/*
 !/unity/ProjectSettings/ProjectVersion.txt
 __pycache__/
+/unity/Assets/StormBanks126.cubemap*
+/unity/*.csproj
+/unity/*.sln
+/quest/bin/
+/quest/obj/

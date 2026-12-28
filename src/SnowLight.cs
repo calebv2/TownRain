@@ -1,7 +1,4 @@
 using UnityEngine;
-#if QUEST
-using Il2Cpp;
-#endif
 
 internal static class SnowLight
 {

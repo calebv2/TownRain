@@ -10,9 +10,7 @@ internal sealed class WeatherPlayback : IDisposable
     // Under a roof the CC0 tile-roof recording leads and the synthesized patter only adds a little texture.
     // Both beds have the same loudness, so the total stays about where it was (1.0 and 0.8 before).
     const float RoofRainGain = 1.2f, RoofPatterGain = .3f;
-#if !QUEST
     const uint Done = 1;
-#endif
     readonly short[] rain = Load("rain-bed"), roof = Load("roof-bed"), roofRain = Load("roof-rain");
     internal const int Thunder = 0, Crackle = 1, Crack = 2;
     // One-shot effects. The game thread sets a volume and a start flag; the audio thread owns the positions.
@@ -51,67 +49,6 @@ internal sealed class WeatherPlayback : IDisposable
         }
     }
 
-#if QUEST
-    void Run()
-    {
-        IntPtr builder = IntPtr.Zero, stream = IntPtr.Zero;
-        try
-        {
-            CheckAndroid(AAudio_createStreamBuilder(out builder), "create");
-            AAudioStreamBuilder_setSampleRate(builder, SampleRate);
-            AAudioStreamBuilder_setChannelCount(builder, 1);
-            AAudioStreamBuilder_setFormat(builder, 1); // 16-bit PCM
-            AAudioStreamBuilder_setBufferCapacityInFrames(builder, 4 * SamplesPerBuffer);
-            CheckAndroid(AAudioStreamBuilder_openStream(builder, out stream), "open");
-            CheckAndroid(AAudioStream_requestStart(stream), "start");
-            var mixed = new short[SamplesPerBuffer];
-            int r = 0, s = 0, u = 0;
-            var pinned = GCHandle.Alloc(mixed, GCHandleType.Pinned);
-            try
-            {
-                while (!stop)
-                {
-                    Mix(mixed, ref r, ref s, ref u);
-                    int offset = 0;
-                    while (!stop && offset < mixed.Length)
-                    {
-                        IntPtr samples = IntPtr.Add(pinned.AddrOfPinnedObject(), offset * sizeof(short));
-                        int written = AAudioStream_write(stream, samples, mixed.Length - offset, 250000000);
-                        CheckAndroid(written, "write");
-                        if (written == 0) { Thread.Sleep(5); continue; }
-                        offset += written;
-                        OutputReady = true;
-                    }
-                }
-            }
-            finally { pinned.Free(); }
-        }
-        catch (Exception ex) { Error = ex.Message; }
-        finally
-        {
-            OutputReady = false;
-            if (stream != IntPtr.Zero) { AAudioStream_requestStop(stream); AAudioStream_close(stream); }
-            if (builder != IntPtr.Zero) AAudioStreamBuilder_delete(builder);
-        }
-    }
-
-    static void CheckAndroid(int code, string operation)
-    {
-        if (code < 0) throw new InvalidOperationException($"Quest weather audio could not {operation} ({code}).");
-    }
-
-    [DllImport("libaaudio.so")] static extern int AAudio_createStreamBuilder(out IntPtr builder);
-    [DllImport("libaaudio.so")] static extern void AAudioStreamBuilder_setSampleRate(IntPtr builder,int rate);
-    [DllImport("libaaudio.so")] static extern void AAudioStreamBuilder_setChannelCount(IntPtr builder,int count);
-    [DllImport("libaaudio.so")] static extern void AAudioStreamBuilder_setFormat(IntPtr builder,int format);
-    [DllImport("libaaudio.so")] static extern void AAudioStreamBuilder_setBufferCapacityInFrames(IntPtr builder,int frames);
-    [DllImport("libaaudio.so")] static extern int AAudioStreamBuilder_openStream(IntPtr builder,out IntPtr stream);
-    [DllImport("libaaudio.so")] static extern int AAudioStreamBuilder_delete(IntPtr builder);
-    [DllImport("libaaudio.so")] static extern int AAudioStream_requestStart(IntPtr stream);
-    [DllImport("libaaudio.so")] static extern int AAudioStream_requestStop(IntPtr stream);
-    [DllImport("libaaudio.so")] static extern int AAudioStream_close(IntPtr stream);
-    [DllImport("libaaudio.so")] static extern int AAudioStream_write(IntPtr stream,IntPtr samples,int frames,long timeout);
-#else
     void Run()
     {
         IntPtr handle = IntPtr.Zero;
@@ -194,7 +131,6 @@ internal sealed class WeatherPlayback : IDisposable
     [DllImport("winmm.dll")] static extern uint waveOutReset(IntPtr handle);
     [DllImport("winmm.dll")] static extern uint waveOutUnprepareHeader(IntPtr handle, IntPtr header, uint size);
     [DllImport("winmm.dll")] static extern uint waveOutClose(IntPtr handle);
-#endif
 
     public void Dispose() { stop = true; }
 

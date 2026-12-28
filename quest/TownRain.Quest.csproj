@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>12.0</LangVersion>
+    <AssemblyName>TownRain</AssemblyName>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <EnableDefaultEmbeddedResourceItems>false</EnableDefaultEmbeddedResourceItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(QuestReferences)/*.dll" Private="false" />
+    <EmbeddedResource Include="../build/Quest/stereo-weather" LogicalName="TownRain.StereoShader" />
+    <EmbeddedResource Include="../build/Quest/townrain126" LogicalName="TownRain.NativeClouds126" />
+    <EmbeddedResource Include="../build/audio/rain-bed.pcm" LogicalName="rain-bed" />
+    <EmbeddedResource Include="../build/audio/roof-bed.pcm" LogicalName="roof-bed" />
+    <EmbeddedResource Include="../build/audio/roof-rain.pcm" LogicalName="roof-rain" />
+    <EmbeddedResource Include="../build/audio/thunder.pcm" LogicalName="thunder" />
+    <EmbeddedResource Include="../build/audio/crackle.pcm" LogicalName="crackle" />
+    <EmbeddedResource Include="../build/audio/crack.pcm" LogicalName="crack" />
+  </ItemGroup>
+  <Target Name="CheckReferences" BeforeTargets="ResolveReferences">
+    <Error Condition="'$(QuestReferences)' == '' or !Exists('$(QuestReferences)/MelonLoader.dll')" Text="Set QuestReferences to your Quest IL2CPP and loader references directory." />
+  </Target>
+</Project>

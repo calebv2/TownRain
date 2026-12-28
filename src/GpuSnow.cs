@@ -7,11 +7,7 @@ using Object = UnityEngine.Object;
 // 0.5 m cell, built a few rays per frame, keeps flakes out from under roofs and out of no-weather areas.
 internal sealed class GpuSnow
 {
-#if QUEST
-    const int Flakes = 3600, MapSide = 128, RaysPerFrame = 128;
-#else
     const int Flakes = 7200, MapSide = 160, RaysPerFrame = 192;
-#endif
     internal const float FadeStart = 18f, FadeEnd = 30f;
     const float Cell = 0.5f, BoxWidth = 64f, BoxHeight = 30f, BelowHead = 12f, FlakeSize = 0.09f;
     // Each landed flake leaves a small flat spot on the surface that fades over this many seconds.
